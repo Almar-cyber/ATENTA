@@ -12,6 +12,7 @@ import { fetchWithRetry } from './lib/http.js';
 import { notify } from './lib/notify.js';
 import { metricsFetchers } from './metrics/index.js';
 import { nextMetricsAt, nextCommentsAt } from './metrics/cadence.js';
+import { sincronizarFeeds } from './metrics/feedSync.js';
 import type { PostMetricsSnapshot, ComentarioColetado } from './metrics/index.js';
 import { OAUTH_STATE_COOKIE, clearStateCookie, decodeState, getCookie } from './lib/oauth-state.js';
 import { sessionUser } from './lib/identity.js';
@@ -207,6 +208,14 @@ async function runPoller(env: Env): Promise<void> {
   await stepClaimAndPublishDue(env);
   await stepRecheckProcessing(env);
   await stepSweeps(env);
+  // O que foi postado direto no app do Instagram entra na fila de medição. Antes da coleta de
+  // propósito: o post registrado agora já é medido neste mesmo tique. E num try próprio, pra uma
+  // falha aqui não levar a coleta junto.
+  try {
+    await sincronizarFeeds(env);
+  } catch (err) {
+    console.error('[feed-sync] varredura falhou:', err);
+  }
   // Coleta de métricas é estritamente secundária à publicação: qualquer erro dela (schema, rede,
   // etc.) fica contido aqui e nunca derruba as etapas de publish acima.
   try {
@@ -333,7 +342,7 @@ async function stepCollectComments(env: Env): Promise<void> {
     `select pt.* from post_targets pt
      join accounts a on a.id = pt.account_id
      where pt.status = 'published' and a.status = 'active'
-       and pt.next_comments_at is not null and pt.next_comments_at <= ?
+       and (pt.next_comments_at is null or pt.next_comments_at <= ?)
      order by pt.next_comments_at asc
      limit ?`
   )

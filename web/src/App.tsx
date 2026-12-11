@@ -438,7 +438,9 @@ function Dashboard({
         onSignedOut={onSignedOut}
         onProfileChanged={onProfileChanged}
       />
-      <main className="min-h-0 flex-1 px-3 pb-3 pt-2 sm:px-6 sm:pb-6">
+      {/* No Planejar o celular perde o recuo: o perfil ocupa a tela de ponta a ponta, como o
+          próprio app do Instagram. Do `sm` pra cima ele volta a ser um card com moldura. */}
+      <main className={`min-h-0 flex-1 px-3 pb-3 pt-2 sm:px-6 sm:pb-6 ${screen === 'planner' ? 'max-sm:px-0 max-sm:pb-0' : ''}`}>
         {screen === 'home' ? (
           <HomeView onIr={irPara} onAbrirPost={abrirPost} />
         ) : screen === 'connections' ? (

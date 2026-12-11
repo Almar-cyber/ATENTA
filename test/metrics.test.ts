@@ -92,7 +92,7 @@ describe('schema de métricas (migração 0005)', () => {
     expect(row?.next_metrics_at).toBeNull();
   });
 
-  it('next_comments_at existe em post_targets (post NOVO começa null — passa a ser agendado quando publica, igual next_metrics_at)', async () => {
+  it('next_comments_at existe em post_targets (post NOVO começa null — e nulo é "devido agora" pra coleta, igual next_metrics_at; ver feed-sync.test.ts)', async () => {
     const accountId = await insertAccount({ platform: 'instagram' });
     const targetId = await insertPost({ accountId, platform: 'instagram', status: 'published' });
     const row = await env.DB.prepare(`select next_comments_at from post_targets where id = ?`).bind(targetId).first<{ next_comments_at: string | null }>();
