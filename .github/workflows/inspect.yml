@@ -1,8 +1,9 @@
 # Diagnóstico — SÓ LEITURA. Não publica, não migra, não altera nada.
 #
-# Existe para responder uma pergunta específica: o que estava publicado no Worker
-# `social-scheduler` antes, quem aponta o domínio atenta.omangue.co para ele, e o que mais existe
-# nessa conta da Cloudflare. Cada passo é `continue-on-error` porque o token pode não ter permissão
+# Existe para responder duas perguntas: o que estava publicado no Worker `social-scheduler` antes,
+# quem aponta o domínio atenta.omangue.co para ele e o que mais existe nessa conta da Cloudflare; e
+# por que o Insights parece parado — o que a coleta de métricas enxerga no banco de produção. As
+# consultas ao banco só CONTAM: nenhuma legenda, nome ou e-mail sai no log. Cada passo é `continue-on-error` porque o token pode não ter permissão
 # para parte disso, e uma consulta negada não deve esconder as outras.
 name: Inspecionar
 
@@ -49,3 +50,43 @@ jobs:
         run: |
           curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects" > out.json
           jq -r 'if .success then (.result[] | "\(.name)\tsubdominio=\(.subdomain)\tdominios=\(.domains | tostring)") else "falhou (token pode nao ter permissao de Pages): \(.errors)" end' out.json
+
+      # --- Insights: o que a coleta enxerga -------------------------------------------------------
+      # Por conta (id abreviado, sem nome): quantos publicados, quantos importados da rede, quando
+      # foi o último publicado e a última leitura de métrica, quantos estão congelados pelo
+      # horizonte de 60 dias, quantos estão na fila agora e quantos nunca entraram na de comentário.
+      - name: Metricas por conta
+        continue-on-error: true
+        run: |
+          SQL=$(cat <<'EOSQL'
+          select substr(a.id, 1, 8) as conta, a.platform as rede, a.status,
+            (select count(*) from post_targets pt where pt.account_id = a.id and pt.status = 'published') as publicados,
+            (select count(*) from post_targets pt where pt.account_id = a.id and pt.status = 'published' and json_extract(pt.options, '$.imported') = 1) as importados,
+            (select max(pt.published_at) from post_targets pt where pt.account_id = a.id and pt.status = 'published') as ultimo_publicado,
+            (select max(m.fetched_at) from post_metrics m join post_targets pt on pt.id = m.post_target_id where pt.account_id = a.id) as ultima_metrica,
+            (select max(m.fetched_at) from account_metrics m where m.account_id = a.id) as ultima_metrica_conta,
+            (select count(*) from post_targets pt where pt.account_id = a.id and pt.status = 'published' and pt.next_metrics_at = '9999-12-31T00:00:00.000Z') as congelados,
+            (select count(*) from post_targets pt where pt.account_id = a.id and pt.status = 'published' and (pt.next_metrics_at is null or pt.next_metrics_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))) as na_fila,
+            (select count(*) from post_targets pt where pt.account_id = a.id and pt.status = 'published' and pt.next_comments_at is null) as fora_da_fila_de_comentario,
+            (select max(c.created_at) from post_comments c where c.account_id = a.id) as ultimo_comentario
+          from accounts a
+          order by a.platform
+          EOSQL
+          )
+          npx wrangler d1 execute social-scheduler --remote --command "$SQL"
+
+      # Se a coleta está RODANDO: leituras de métrica por dia, nas duas últimas semanas, e quantas
+      # vieram vazias (a rede respondeu sem número nenhum — permissão ou métrica descontinuada).
+      - name: Leituras de metrica por dia
+        continue-on-error: true
+        run: |
+          SQL=$(cat <<'EOSQL'
+          select substr(fetched_at, 1, 10) as dia, platform as rede, count(*) as leituras,
+            sum(reach is null and likes is null and video_views is null and comments is null) as vazias
+          from post_metrics
+          where fetched_at >= date('now', '-14 day')
+          group by 1, 2
+          order by 1 desc, 2
+          EOSQL
+          )
+          npx wrangler d1 execute social-scheduler --remote --command "$SQL"

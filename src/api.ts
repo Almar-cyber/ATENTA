@@ -82,8 +82,16 @@ async function postsNoMes(owner: string, env: Env): Promise<number> {
   const row = await env.DB.prepare(
     // O corte é o primeiro dia do mês em UTC, o mesmo fuso em que `created_at` é gravado. Usar o
     // fuso local do Worker faria a virada do mês acontecer em hora diferente da que a pessoa vê.
-    `select count(*) as total from scheduled_posts
-      where owner_id = ? and created_at >= strftime('%Y-%m-01T00:00:00.000Z', 'now')`
+    //
+    // Post IMPORTADO da rede não conta: ele não foi agendado aqui, só registrado pra ser medido — e
+    // a importação traz até centenas de uma vez (e a varredura automática traz o que a pessoa posta
+    // direto no app). Contá-los travaria o agendamento de quem só quis ver os próprios números.
+    `select count(*) as total from scheduled_posts sp
+      where sp.owner_id = ? and sp.created_at >= strftime('%Y-%m-01T00:00:00.000Z', 'now')
+        and not exists (
+          select 1 from post_targets pt
+           where pt.scheduled_post_id = sp.id and json_extract(pt.options, '$.imported') = 1
+        )`
   )
     .bind(owner)
     .first<{ total: number }>();

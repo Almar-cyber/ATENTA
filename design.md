@@ -127,6 +127,19 @@ Regras que valem a pena não esquecer:
   é congelado na entrada (nunca bumpado por um recheck), então ele é a idade do processamento, e
   `next_check_after` diz quando perguntar de novo: sem espera nos 5 primeiros minutos, 5min até os
   30, 15min depois. É o que transforma o pior caso de 6h em ~30 chamadas à plataforma em vez de 360.
+- **O que foi postado no app também é medido.** A coleta de métricas só enxerga `post_targets`, então
+  post feito direto no app do Instagram precisa virar linha ali. A varredura do feed
+  (`src/metrics/feedSync.ts`) faz isso sozinha: uma conta por tique, cada uma no máximo de hora em
+  hora, lendo a primeira página de `/media` e gravando o que falta como publicado importado
+  (`options.imported`), pelo mesmo `gravar()` da importação de histórico. Não lê insights — o post
+  entra com `next_metrics_at` nulo, que é "devido agora", e segue a cadência de qualquer outro. Duas
+  guardas: o relógio é marcado ANTES da busca (falhou, espera a hora inteira em vez de martelar a
+  Meta), e post com menos de 15 minutos fica pra próxima volta — pode ser um nosso cujo
+  `external_post_id` ainda não foi gravado, e importá-lo ali criaria o mesmo post duas vezes.
+- **Nulo é "devido agora" nas duas cadências de coleta**, `next_metrics_at` e `next_comments_at`.
+  Ninguém preenche nenhuma das duas ao publicar; é o nulo que põe o post novo na fila.
+- **Importado não conta no teto do plano gratuito.** Ele não foi agendado aqui, só registrado pra ser
+  medido (`postsNoMes`, `src/api.ts`).
 
 ## 4. Formato do post
 
@@ -283,6 +296,7 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | Cifragem de token | `src/lib/crypto.ts` |
 | Content-Security-Policy (hashes dos blocos embutidos) | `src/lib/csp.ts` |
 | URLs de consentimento (Worker + CLIs) | `src/lib/oauth-urls.ts` |
+| Varredura do feed (o que foi postado no app entra na medição) | `src/metrics/feedSync.ts` |
 | Prompt e teto da legenda por IA | `src/lib/legenda.ts` |
 | Espelho das regras no cliente | `web/src/lib/platforms.ts` |
 | Matemática de reordenação da grade | `web/src/lib/gridOrder.ts` |
