@@ -45,6 +45,23 @@ const MIDIA = {
       permalink: 'https://www.instagram.com/p/abc/',
       timestamp: '2026-11-01T12:00:00+0000',
     },
+    {
+      id: 'm2',
+      media_type: 'VIDEO',
+      media_product_type: 'REELS',
+      media_url: 'https://scontent.cdninstagram.com/m2.mp4',
+      thumbnail_url: 'https://scontent.cdninstagram.com/m2.jpg',
+      permalink: 'https://www.instagram.com/reel/def/',
+      timestamp: '2026-10-30T12:00:00+0000',
+    },
+    {
+      id: 'm3',
+      media_type: 'CAROUSEL_ALBUM',
+      media_product_type: 'FEED',
+      media_url: 'https://scontent.cdninstagram.com/m3.jpg',
+      permalink: 'https://www.instagram.com/p/ghi/',
+      timestamp: '2026-10-29T12:00:00+0000',
+    },
   ],
 };
 
@@ -63,8 +80,20 @@ const PERFIL = {
 function meta({ midia, perfil }: { midia: [number, unknown]; perfil: [number, unknown] }) {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input);
-    const [status, corpo] = url.includes(`/${IG_USER}/media?`) ? midia : perfil;
-    return new Response(JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } });
+    const ehMidia = url.includes(`/${IG_USER}/media?`);
+    const [status, corpo] = ehMidia ? midia : perfil;
+    // Como a Meta: só volta o campo que foi PEDIDO em `fields`. Sem isto, tirar o
+    // `media_product_type` da busca passaria aqui e a aba Reels ficaria vazia em produção.
+    const pedidos = new Set((new URL(url).searchParams.get('fields') ?? '').split(','));
+    const filtrado =
+      ehMidia && status === 200
+        ? {
+            data: ((corpo as { data: Array<Record<string, unknown>> }).data ?? []).map((m) =>
+              Object.fromEntries(Object.entries(m).filter(([k]) => pedidos.has(k)))
+            ),
+          }
+        : corpo;
+    return new Response(JSON.stringify(filtrado), { status, headers: { 'Content-Type': 'application/json' } });
   }) as typeof fetch;
 }
 
@@ -98,7 +127,7 @@ describe('GET /api/feed/:accountId — perfil do Instagram', () => {
   it('devolve o perfil junto do feed', async () => {
     meta({ midia: [200, MIDIA], perfil: [200, PERFIL] });
     const body = await feed();
-    expect(body.items).toHaveLength(1);
+    expect(body.items).toHaveLength(3);
     expect(body.error).toBeUndefined();
     expect(body.profile).toEqual({
       username: 'estudio.teste',
@@ -111,10 +140,21 @@ describe('GET /api/feed/:accountId — perfil do Instagram', () => {
     });
   });
 
+  it('separa Reel e carrossel pelo que a Meta diz, não pelo tipo de arquivo', async () => {
+    meta({ midia: [200, MIDIA], perfil: [200, PERFIL] });
+    const body = await feed();
+    const resumo = (body.items as Array<Record<string, unknown>>).map((i) => [i.id, i.is_reel, i.is_carousel, i.thumbnail_url]);
+    expect(resumo).toEqual([
+      ['m1', false, false, 'https://scontent.cdninstagram.com/m1.jpg'],
+      ['m2', true, false, 'https://scontent.cdninstagram.com/m2.jpg'],
+      ['m3', false, true, 'https://scontent.cdninstagram.com/m3.jpg'],
+    ]);
+  });
+
   it('perfil recusado não apaga a grade', async () => {
     meta({ midia: [200, MIDIA], perfil: [400, { error: { message: 'nope', code: 100 } }] });
     const body = await feed();
-    expect(body.items).toHaveLength(1);
+    expect(body.items).toHaveLength(3);
     expect(body.error).toBeUndefined();
     expect(body.profile).toBeNull();
   });

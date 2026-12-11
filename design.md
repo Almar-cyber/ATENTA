@@ -253,7 +253,7 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | PUT/DELETE | `/api/profile/avatar` | avatar do usuário: guarda as ESCOLHAS (~140 bytes de JSON), não uma imagem. O desenho é montado no navegador pelo Open Peeps (CC0), então não há upload, cota nem purge. Toda variante passa por allowlist (`src/lib/avatar.ts`) porque o valor volta pra dentro de um `<svg>`. Nulo = usa o padrão derivado do id, ninguém fica sem rosto |
 | POST/PUT | `/api/media/multipart/*` | upload em partes — acima de 60MB estoura o limite de corpo (100MB) e de memória (128MB) do Worker |
 | GET | `/api/media/:id/bytes` | os bytes pela nossa origem, pro recorte no navegador não sujar o canvas |
-| GET | `/api/feed/:accountId` | feed real da conta, ao vivo (Instagram e YouTube). No Instagram vem junto o `profile` (foto, nome, bio, posts/seguidores/seguindo) pro cabeçalho do Planejar, buscado em paralelo e que **nunca derruba o feed**: `null` quando a Meta recusa |
+| GET | `/api/feed/:accountId` | feed real da conta, ao vivo (Instagram e YouTube). No Instagram vem junto o `profile` (foto, nome, bio, posts/seguidores/seguindo) pro cabeçalho do Planejar, buscado em paralelo e que **nunca derruba o feed**: `null` quando a Meta recusa. Cada item traz `is_reel` (do `media_product_type`, que é o que decide a aba Reels) e `is_carousel` |
 | GET | `/api/accounts/:id/commenters` | "quem comenta com você" — agregado de `post_comments` (não busca ao vivo; comentário não expira como URL de mídia) |
 | GET/POST/PATCH/DELETE | `/api/grid-previews` | ideias: texto e/ou imagem, sem data. Recusa as duas vazias |
 | GET/POST/PATCH/DELETE | `/api/tags` | pilares de conteúdo. Nome repetido devolve o existente; apagar o pilar não apaga as peças |

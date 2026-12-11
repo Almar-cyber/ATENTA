@@ -215,6 +215,11 @@ permutação; arrastar pra cima de um explica isso em vez de não fazer nada.
 Com mais de um Instagram conectado, o perfil da grade se escolhe num seletor no cabeçalho da tela:
 uma grade é UM perfil, e misturar dois desenharia um feed que nenhum dos dois vai ter.
 
+Ao lado da Grade fica a aba **Reels**: só os Reels do perfil (publicados, agendados e rascunhos), em
+9:16, como o app mostra. Ela não arrasta — a ordem é a da publicação, e quem decide a ordem é a
+Grade. E a **foto do perfil** tem um "+" no canto: tocar abre Reel, Post ou Story, e o compositor
+já vem com aquela conta marcada e o formato escolhido.
+
 ### Ideias (a lista ao lado da grade)
 
 **Ideia é um post que ainda não tem data** (`grid_previews`, migrações `0003` e `0013`). Nasceu como

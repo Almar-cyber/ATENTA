@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { motion } from 'motion/react';
-import { CalendarPlus, Clapperboard, Grid3x3, HelpCircle, ImagePlus, ImageIcon, Layers, Lightbulb, Loader2, PenLine, Undo2, X } from 'lucide-react';
+import { CalendarPlus, Clapperboard, Grid3x3, HelpCircle, ImagePlus, ImageIcon, Layers, Lightbulb, Loader2, PenLine, Plus, Undo2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import type { GridPreview, Post } from '@/lib/types';
+import type { GridPreview, Post, Target } from '@/lib/types';
 import { ALLOWED_MIME_TYPES, isVideoMime } from '@/lib/platforms';
 import { fmtDateTime } from '@/lib/format';
 import { readMediaMetadata } from '@/lib/mediaMetadata';
-import { requestPrefillMedia } from '@/lib/composer-bus';
+import { requestCompose, requestPrefillMedia } from '@/lib/composer-bus';
 import {
   createGridPreview,
   deleteGridPreview,
@@ -23,12 +23,13 @@ import { videoPosterUrl } from '@/lib/useMediaUrl';
 import { planGridOrder, moveItem } from '@/lib/gridOrder';
 import { usePressDrag } from '@/lib/usePressDrag';
 import { useMediaQuery } from '@/lib/useMediaQuery';
-import { buildTiles } from '@/lib/gridTiles';
+import { buildReelTiles, buildTiles } from '@/lib/gridTiles';
 import type { Tile } from '@/lib/gridTiles';
 import type { Movable } from '@/lib/gridOrder';
 import { useScheduler } from '@/store';
 import { IdeaSidebar } from './IdeaSidebar';
 import { InstagramProfileHeader } from './InstagramProfileHeader';
+import type { FormatoCriar } from './InstagramProfileHeader';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ViewHeader } from '@/components/ui/view-header';
@@ -120,7 +121,10 @@ export function GridPlanner({
   // `hidden lg:block` porque a lista tem estado (o campo de texto, o input de arquivo): esconder
   // por CSS deixaria duas cópias vivas, cada uma com o seu.
   const largo = useMediaQuery('(min-width: 1024px)');
-  const [aba, setAba] = useState<'grade' | 'ideias'>('grade');
+  const [aba, setAba] = useState<'grade' | 'reels' | 'ideias'>('grade');
+  // Do `lg` pra cima não existe aba Ideias (elas estão no card ao lado): quem estava nela ao
+  // alargar a janela cai na Grade em vez de num perfil sem conteúdo embaixo das abas.
+  const abaAtual = largo && aba === 'ideias' ? 'grade' : aba;
   const [undo, setUndo] = useState<Movable[] | null>(null);
   const dragKey = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -137,6 +141,7 @@ export function GridPlanner({
     return out;
   }, [posts, igAccount?.id]);
   const tiles = useMemo(() => buildTiles(postsDaConta, feed, previews), [postsDaConta, feed, previews]);
+  const reelTiles = useMemo(() => buildReelTiles(postsDaConta, feed), [postsDaConta, feed]);
   const movableTiles = useMemo(() => tiles.filter((t) => t.movable), [tiles]);
   const movable: Movable[] = useMemo(
     () => movableTiles.map((t) => ({ id: t.domainId, kind: t.kind === 'preview' ? 'preview' : 'post', at: t.at })),
@@ -255,6 +260,11 @@ export function GridPlanner({
     });
   }
 
+  // Tocar na foto do perfil (ou no + da aba Reels) abre o compositor já com ESTA conta e o formato.
+  function criar(format: FormatoCriar) {
+    if (igAccount) requestCompose({ accountId: igAccount.id, format });
+  }
+
   const dragProps = (tile: Tile) => ({
     ...toque.itemProps(tile.key, tile.movable),
     ...(tile.movable
@@ -349,7 +359,7 @@ export function GridPlanner({
               <span className="absolute left-1 top-1 rounded-md bg-black/60 px-1.5 py-0.5 text-xs font-medium text-white">
                 no perfil
               </span>
-              {item.is_video && <Clapperboard className="absolute right-1.5 top-1.5 size-4 text-white drop-shadow" />}
+              <IconeDeCanto carrossel={item.is_carousel} video={item.is_video} />
             </motion.a>
           );
         }
@@ -369,34 +379,9 @@ export function GridPlanner({
               published ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
             } ${dragClasses(tile)}`}
           >
-            {/* Ordem de queda: nossa cópia → capa do feed → glyph. O meio existe porque a nossa
-                cópia some depois de 30 dias (purge), e sem ele todo post com mais de um mês era
-                um quadrado cinza — numa tela cuja única função é mostrar como o feed fica. */}
-            {m?.public_url ? (
-              isVideoMime(m.mime_type) ? (
-                <video src={videoPosterUrl(m.public_url)} muted preload="metadata" className="size-full object-cover" />
-              ) : (
-                <img src={m.public_url} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
-              )
-            ) : tile.feedThumb ? (
-              <img src={tile.feedThumb} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
-            ) : (
-              <div className="grid size-full place-items-center text-muted-foreground">
-                {target.media.length ? <ImageIcon className="size-5" /> : <PenLine className="size-5" />}
-              </div>
-            )}
-            {target.status === 'draft' && (
-              <span className="absolute left-1 top-1 rounded-md bg-black/60 px-1.5 py-0.5 text-xs font-medium text-white">rascunho</span>
-            )}
-            {/* Os ícones do canto são os do próprio Instagram: carrossel e vídeo. */}
-            {target.media.length > 1 ? (
-              <Layers className="absolute right-1.5 top-1.5 size-4 text-white drop-shadow" />
-            ) : (
-              m && isVideoMime(m.mime_type) && <Clapperboard className="absolute right-1.5 top-1.5 size-4 text-white drop-shadow" />
-            )}
-            {published && (
-              <span className="absolute left-1 top-1 rounded-md bg-black/60 px-1.5 py-0.5 text-xs font-medium text-white">publicado</span>
-            )}
+            <CapaDoPost target={target} feedThumb={tile.feedThumb} />
+            <IconeDeCanto carrossel={target.media.length > 1} video={!!m && isVideoMime(m.mime_type)} />
+            <Etiqueta target={target} />
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1 pb-0.5 pt-3 text-center text-xs text-white">
               {fmtDateTime(post.scheduled_for)}
             </div>
@@ -418,6 +403,73 @@ export function GridPlanner({
       {feedError && (
         <p className="px-4 py-3 text-xs text-muted-foreground">
           Não consegui carregar o feed do Instagram ({feedError}). A grade mostra só os agendados e as ideias.
+        </p>
+      )}
+    </>
+  );
+
+  // A ABA REELS: só os Reels, em 9:16, como o app mostra atrás da claquete. NÃO arrasta — no app
+  // a ordem desta aba é a da publicação e ninguém a reordena; quem decide a ordem é a Grade, e
+  // dois lugares mexendo nos mesmos horários seria um convite a desfazer sem querer o que se
+  // arranjou no outro.
+  const reels = (
+    <>
+      <div className="grid grid-cols-3 gap-0.5">
+        {reelTiles.map((tile) => {
+          if (tile.kind === 'feed') {
+            const { item } = tile;
+            return (
+              <a
+                key={tile.key}
+                href={item.permalink ?? undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={item.caption ?? 'Reel publicado no Instagram'}
+                className="relative block aspect-[9/16] overflow-hidden bg-muted"
+              >
+                {item.thumbnail_url ? (
+                  <img src={item.thumbnail_url} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+                ) : (
+                  <div className="grid size-full place-items-center text-muted-foreground">
+                    <Clapperboard className="size-5" />
+                  </div>
+                )}
+                <span className="absolute left-1 top-1 rounded-md bg-black/60 px-1.5 py-0.5 text-xs font-medium text-white">
+                  no perfil
+                </span>
+              </a>
+            );
+          }
+          if (tile.kind !== 'post') return null;
+          const { post, target } = tile;
+          return (
+            <button
+              type="button"
+              key={tile.key}
+              onClick={() => onOpen({ post, target })}
+              className="relative block aspect-[9/16] overflow-hidden bg-muted text-left"
+            >
+              <CapaDoPost target={target} feedThumb={tile.feedThumb} />
+              <Etiqueta target={target} />
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1 pb-0.5 pt-3 text-center text-xs text-white">
+                {fmtDateTime(post.scheduled_for)}
+              </div>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => criar('reel')}
+          aria-label="Planejar um Reel"
+          title="Planejar um Reel"
+          className="grid aspect-[9/16] place-items-center border-2 border-dashed border-border bg-muted/40 text-muted-foreground transition-colors hover:border-brand hover:text-foreground"
+        >
+          <Plus className="size-5" />
+        </button>
+      </div>
+      {reelTiles.length === 0 && (
+        <p className="px-4 py-3 text-xs text-muted-foreground">
+          Nenhum Reel no perfil nem na agenda. O + abre o compositor já no formato Reel.
         </p>
       )}
     </>
@@ -527,6 +579,7 @@ export function GridPlanner({
                   </p>
                   <p>As ideias entram no meio sem ocupar horário nenhum.</p>
                   <p>A grade do perfil corta tudo em 3:4. No feed, o post mantém a proporção original.</p>
+                  <p>A aba Reels só mostra — a ordem dela é a da publicação, como no app. Quem decide a ordem é a Grade.</p>
                 </PopoverContent>
               </Popover>
             </div>
@@ -537,6 +590,7 @@ export function GridPlanner({
             profile={profile}
             adding={adding}
             onAddArt={() => fileRef.current?.click()}
+            onCriar={criar}
           />
           <input
             ref={fileRef}
@@ -547,17 +601,17 @@ export function GridPlanner({
             onChange={(e) => onAddPreviews(e.target.files)}
           />
 
-          {/* As abas do perfil. A partir do `lg` sobra só a Grade — as ideias estão no card ao lado
-              — e a fileira continua lá pelo mesmo motivo do app: é ela que separa o cabeçalho do
-              quadriculado. */}
+          {/* As abas do perfil: Grade e Reels, como no app, e Ideias abaixo do `lg` — dali pra
+              cima as ideias estão no card ao lado. */}
           <div role="tablist" aria-label="O que mostrar" className="flex border-b">
-            <Aba ativa={largo || aba === 'grade'} onClick={() => setAba('grade')} icon={Grid3x3} rotulo="Grade" />
+            <Aba ativa={abaAtual === 'grade'} onClick={() => setAba('grade')} icon={Grid3x3} rotulo="Grade" />
+            <Aba ativa={abaAtual === 'reels'} onClick={() => setAba('reels')} icon={Clapperboard} rotulo="Reels" />
             {!largo && (
-              <Aba ativa={aba === 'ideias'} onClick={() => setAba('ideias')} icon={Lightbulb} rotulo="Ideias" contagem={previews.length} />
+              <Aba ativa={abaAtual === 'ideias'} onClick={() => setAba('ideias')} icon={Lightbulb} rotulo="Ideias" contagem={previews.length} />
             )}
           </div>
 
-          {largo || aba === 'grade' ? grade : <div className="px-3 py-4">{ideias}</div>}
+          {abaAtual === 'grade' ? grade : abaAtual === 'reels' ? reels : <div className="px-3 py-4">{ideias}</div>}
         </div>
       </section>
 
@@ -612,4 +666,40 @@ function Aba({
       {!!contagem && <span className="font-normal tabular-nums tracking-normal">{contagem}</span>}
     </button>
   );
+}
+
+/**
+ * A capa de uma peça nossa. Ordem de queda: nossa cópia → capa do feed → glyph. O meio existe
+ * porque a nossa cópia some depois de 30 dias (purge), e sem ele todo post com mais de um mês era
+ * um quadrado cinza — numa tela cuja única função é mostrar como o feed fica.
+ */
+function CapaDoPost({ target, feedThumb }: { target: Target; feedThumb?: string | null }) {
+  const m = target.media[0];
+  if (m?.public_url) {
+    return isVideoMime(m.mime_type) ? (
+      <video src={videoPosterUrl(m.public_url)} muted preload="metadata" className="size-full object-cover" />
+    ) : (
+      <img src={m.public_url} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+    );
+  }
+  if (feedThumb) return <img src={feedThumb} alt="" loading="lazy" decoding="async" className="size-full object-cover" />;
+  return (
+    <div className="grid size-full place-items-center text-muted-foreground">
+      {target.media.length ? <ImageIcon className="size-5" /> : <PenLine className="size-5" />}
+    </div>
+  );
+}
+
+/** Os ícones de canto são os do próprio Instagram: carrossel ganha da claquete, como no app. */
+function IconeDeCanto({ carrossel, video }: { carrossel: boolean; video: boolean }) {
+  if (carrossel) return <Layers className="absolute right-1.5 top-1.5 size-4 text-white drop-shadow" />;
+  if (video) return <Clapperboard className="absolute right-1.5 top-1.5 size-4 text-white drop-shadow" />;
+  return null;
+}
+
+/** "rascunho" ou "publicado" no canto: o que ainda não saiu e o que já é âncora. */
+function Etiqueta({ target }: { target: Target }) {
+  const texto = target.status === 'draft' ? 'rascunho' : target.status === 'published' ? 'publicado' : null;
+  if (!texto) return null;
+  return <span className="absolute left-1 top-1 rounded-md bg-black/60 px-1.5 py-0.5 text-xs font-medium text-white">{texto}</span>;
 }

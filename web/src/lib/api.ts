@@ -370,6 +370,9 @@ export interface FeedItem {
   caption: string | null;
   published_at: string | null;
   is_video: boolean;
+  /** Reel no perfil (`media_product_type` da Meta) — é o que entra na aba Reels do Planejar. */
+  is_reel: boolean;
+  is_carousel: boolean;
 }
 
 /**

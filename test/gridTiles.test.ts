@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTiles } from '../web/src/lib/gridTiles.js';
+import { buildReelTiles, buildTiles } from '../web/src/lib/gridTiles.js';
 import type { Post, PostStatus, Target } from '../web/src/lib/types.js';
 import type { FeedItem } from '../web/src/lib/api.js';
 
@@ -244,5 +244,110 @@ describe('buildTiles — Reel de teste só entra quando o perfil confirma', () =
       []
     );
     expect(tiles.map((t) => t.domainId)).toEqual(['p1']);
+  });
+});
+
+describe('buildReelTiles — a aba Reels do perfil', () => {
+  function item(id: string, at: string, over: Partial<FeedItem> = {}): FeedItem {
+    return {
+      id,
+      thumbnail_url: `https://cdn/${id}.jpg`,
+      permalink: null,
+      caption: null,
+      published_at: at,
+      is_video: false,
+      is_reel: false,
+      is_carousel: false,
+      ...over,
+    };
+  }
+  const video = { id: 'md', storage_key: 'k', mime_type: 'video/mp4', public_url: null } as never;
+  const foto = { id: 'md', storage_key: 'k', mime_type: 'image/jpeg', public_url: null } as never;
+
+  it('só Reel entra: Post e Story ficam na grade (ou fora dela)', () => {
+    const tiles = buildReelTiles(
+      [
+        post('p1', '2026-09-10T10:00:00Z', [target({ id: 't1', options: { format: 'reel' }, media: [video] })]),
+        post('p2', '2026-09-11T10:00:00Z', [target({ id: 't2', options: { format: 'post' }, media: [foto] })]),
+        post('p3', '2026-09-12T10:00:00Z', [target({ id: 't3', options: { format: 'story' }, media: [video] })]),
+      ],
+      []
+    );
+    expect(tiles.map((t) => t.domainId)).toEqual(['p1']);
+  });
+
+  it('post anterior ao seletor com um vídeo só conta como Reel — era a regra antiga', () => {
+    const tiles = buildReelTiles(
+      [
+        post('p1', '2026-09-10T10:00:00Z', [target({ id: 't1', media: [video] })]),
+        post('p2', '2026-09-11T10:00:00Z', [target({ id: 't2', media: [foto] })]),
+      ],
+      []
+    );
+    expect(tiles.map((t) => t.domainId)).toEqual(['p1']);
+  });
+
+  it('do feed, só o que a Meta diz que é Reel; e o nosso publicado não aparece duas vezes', () => {
+    const feed = [
+      item('ig-reel', '2026-09-05T10:00:00Z', { is_video: true, is_reel: true }),
+      item('ig-foto', '2026-09-04T10:00:00Z'),
+      item('ig-nosso', '2026-09-03T10:00:00Z', { is_video: true, is_reel: true }),
+    ];
+    const tiles = buildReelTiles(
+      [
+        post('p1', '2026-09-03T10:00:00Z', [
+          target({
+            id: 't1',
+            status: 'published',
+            published_at: '2026-09-03T10:00:00Z',
+            external_post_id: 'ig-nosso',
+            options: { format: 'reel' },
+            media: [video],
+          }),
+        ]),
+      ],
+      feed
+    );
+    expect(tiles.map((t) => t.domainId)).toEqual(['ig-reel', 'p1']);
+  });
+
+  it('vídeo agendado como Post que o Instagram publicou como Reel: o feed decide, e entra', () => {
+    const tiles = buildReelTiles(
+      [
+        post('p1', '2026-09-03T10:00:00Z', [
+          target({
+            id: 't1',
+            status: 'published',
+            published_at: '2026-09-03T10:00:00Z',
+            external_post_id: 'ig-1',
+            options: { format: 'post' },
+            media: [video],
+          }),
+        ]),
+      ],
+      [item('ig-1', '2026-09-03T10:00:00Z', { is_video: true, is_reel: true })]
+    );
+    expect(tiles.map((t) => t.domainId)).toEqual(['p1']);
+  });
+
+  it('Reel de teste ainda em teste fica fora daqui também — não está no perfil', () => {
+    const tiles = buildReelTiles(
+      [
+        post('p1', '2026-09-03T10:00:00Z', [
+          target({
+            id: 't1',
+            status: 'published',
+            published_at: '2026-09-03T10:00:00Z',
+            external_post_id: 'ig-teste',
+            options: { format: 'reel', trial_graduation: 'MANUAL' },
+            media: [video],
+          }),
+        ]),
+      ],
+      // A janela do feed vem de um item que NÃO é Reel: filtrar o feed antes da montagem a teria
+      // apagado, e o teste passaria a contar como graduado.
+      [item('ig-foto', '2026-09-01T10:00:00Z')]
+    );
+    expect(tiles).toHaveLength(0);
   });
 });

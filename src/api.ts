@@ -1289,6 +1289,14 @@ export interface FeedItem {
   caption: string | null;
   published_at: string | null;
   is_video: boolean;
+  /**
+   * É Reel no perfil — o que decide a aba Reels do Planejar. Vem de `media_product_type`, e não de
+   * `is_video`: desde 2022 todo vídeo novo de feed sai como Reel, mas isso não vale pro que veio
+   * antes, e só a Meta sabe em qual superfície cada mídia mora.
+   */
+  is_reel: boolean;
+  /** Carrossel, pro ícone de canto que o app põe na grade. */
+  is_carousel: boolean;
 }
 
 /**
@@ -1379,7 +1387,9 @@ async function fetchInstagramFeed(account: Account, env: Env): Promise<FeedItem[
   if (!tokens?.access_token || !account.external_account_id) return [];
   const url =
     `https://graph.facebook.com/v21.0/${account.external_account_id}/media` +
-    `?fields=id,media_type,media_url,thumbnail_url,permalink,timestamp,caption&limit=24` +
+    // `media_product_type` (FEED, REELS, STORY, AD) só existe no login pelo Facebook — que é o
+    // nosso — e está no mesmo `instagram_basic` dos outros campos.
+    `?fields=id,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,caption&limit=24` +
     `&access_token=${encodeURIComponent(tokens.access_token)}`;
   const res = await fetchWithRetry(url);
   if (!res.ok) throw new Error(`instagram feed: ${res.status} ${await res.text()}`);
@@ -1387,6 +1397,7 @@ async function fetchInstagramFeed(account: Account, env: Env): Promise<FeedItem[
     data?: Array<{
       id: string;
       media_type?: string;
+      media_product_type?: string;
       media_url?: string;
       thumbnail_url?: string;
       permalink?: string;
@@ -1402,6 +1413,8 @@ async function fetchInstagramFeed(account: Account, env: Env): Promise<FeedItem[
     caption: m.caption ?? null,
     published_at: m.timestamp ?? null,
     is_video: m.media_type === 'VIDEO',
+    is_reel: m.media_product_type === 'REELS',
+    is_carousel: m.media_type === 'CAROUSEL_ALBUM',
   }));
 }
 
@@ -1474,6 +1487,9 @@ async function fetchYoutubeFeed(account: Account, env: Env): Promise<FeedItem[]>
       caption: sn.title ?? null,
       published_at: sn.publishedAt ?? null,
       is_video: true,
+      // A playlist de uploads não separa Short de vídeo, e a grade do YouTube não tem aba de Reels.
+      is_reel: false,
+      is_carousel: false,
     };
   });
 }
