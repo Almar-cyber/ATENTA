@@ -52,6 +52,7 @@ promessa de "falhar na criação, não na publicação".
 | Compositor com campos em cascata e pré-visualização por rede | `web/src/components/PostComposer.tsx`, `PostPreview.tsx` | ✅ |
 | Recorte 4:5 / 1:1 / 1.91:1 pra faixa que a Meta aceita | `MediaCropDialog.tsx` | ✅ |
 | Grade 3 colunas arrastável, com permutação de horários (tela **Planejar**) | `GridPlanner.tsx`, `web/src/lib/gridOrder.ts`, `gridTiles.ts` | ✅ com teste. Destino próprio desde 08/09/2026 — era a 4ª aba da Agenda, e de lá herdava os filtros dela (ver §6.5) |
+| Planejar com cara de perfil do Instagram (tela inteira no celular, ideias numa aba) | `GridPlanner.tsx`, `InstagramProfileHeader.tsx`, `profile` em `GET /api/feed/:accountId` | ⚠️ desde 11/12/2026. Busca do perfil coberta por teste (`test/feed-profile.test.ts`: perfil e feed falham um sem o outro), layout e arraste por toque conferidos no navegador com a API simulada. **A busca do perfil nunca rodou contra a Meta real** — os campos (`username`, `profile_picture_url`, `followers_count`, `follows_count`, `media_count`, `biography`) são do nó do usuário no `instagram_basic`, o mesmo que o coletor de métrica já lê |
 | Ideias (post sem data), com pilar e arte opcional | `IdeaSidebar.tsx`, migrações 0003 e 0013 | ✅ |
 | Pilares de conteúdo | `TagPicker.tsx`, migração 0014 | ✅ |
 | Agenda em lista, semana e mês | `ListView` / `WeekView` / `CalendarView` | ✅ |

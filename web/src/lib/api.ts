@@ -372,8 +372,24 @@ export interface FeedItem {
   is_video: boolean;
 }
 
-// Feed real da conta (busca ao vivo na API da rede). Só Instagram e YouTube.
-export function getAccountFeed(accountId: string): Promise<{ items: FeedItem[]; error?: string }> {
+/**
+ * O cabeçalho do perfil do Instagram (foto, nome, bio, contagens), ao vivo como o feed. `null` =
+ * a Meta não respondeu: a tela mostra o que sabe da conta e segue, porque a grade não depende disso.
+ */
+export interface FeedProfile {
+  username: string | null;
+  name: string | null;
+  biography: string | null;
+  profile_picture_url: string | null;
+  followers_count: number | null;
+  follows_count: number | null;
+  media_count: number | null;
+}
+
+// Feed real da conta (busca ao vivo na API da rede). Só Instagram e YouTube; o perfil, só Instagram.
+export function getAccountFeed(
+  accountId: string
+): Promise<{ items: FeedItem[]; profile?: FeedProfile | null; error?: string }> {
   return req(`/api/feed/${accountId}`);
 }
 

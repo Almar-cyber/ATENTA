@@ -1291,6 +1291,24 @@ export interface FeedItem {
   is_video: boolean;
 }
 
+/**
+ * O cabeçalho do perfil do Instagram: foto, nome, bio e os três números. É o que faz a tela
+ * Planejar parecer o perfil de verdade em vez de um quadriculado solto.
+ *
+ * Todos os campos vêm do nó do usuário do Instagram no escopo `instagram_basic`, que já pedimos —
+ * o coletor de métrica lê `followers_count` do MESMO nó (src/metrics/instagram.ts). Nada de
+ * permissão nova, nada que mexa no App Review.
+ */
+export interface FeedProfile {
+  username: string | null;
+  name: string | null;
+  biography: string | null;
+  profile_picture_url: string | null;
+  followers_count: number | null;
+  follows_count: number | null;
+  media_count: number | null;
+}
+
 // Busca os posts já publicados na conta, pra o planejador de grade mostrar o feed real ao lado do
 // que está agendado. Só Instagram e YouTube: são as redes com escopo de leitura já concedido e
 // cujo perfil tem uma estética de grade/lista que valha planejar.
@@ -1301,13 +1319,19 @@ async function getAccountFeed(accountId: string, owner: string, env: Env): Promi
   if (!row) return jsonResponse({ error: 'conta não encontrada' }, 404);
   const account = rowToAccount(row);
 
+  // O perfil corre em paralelo e NUNCA lança: é enfeite do cabeçalho, e um 4xx nele não pode
+  // apagar a grade. O contrário também vale — o feed falhar não esconde a foto e os números.
+  const profile = account.platform === 'instagram' ? fetchInstagramProfile(account, env) : Promise.resolve(null);
   try {
-    if (account.platform === 'instagram') return jsonResponse({ items: await fetchInstagramFeed(account, env) });
+    if (account.platform === 'instagram') {
+      const items = await fetchInstagramFeed(account, env);
+      return jsonResponse({ items, profile: await profile });
+    }
     if (account.platform === 'youtube') return jsonResponse({ items: await fetchYoutubeFeed(account, env) });
     return jsonResponse({ items: [], unsupported: true });
   } catch (err) {
     // Feed é um extra: se a plataforma recusar, o grid segue mostrando os agendados.
-    return jsonResponse({ items: [], error: err instanceof Error ? err.message : String(err) }, 200);
+    return jsonResponse({ items: [], profile: await profile, error: err instanceof Error ? err.message : String(err) }, 200);
   }
 }
 
@@ -1379,6 +1403,33 @@ async function fetchInstagramFeed(account: Account, env: Env): Promise<FeedItem[
     published_at: m.timestamp ?? null,
     is_video: m.media_type === 'VIDEO',
   }));
+}
+
+async function fetchInstagramProfile(account: Account, env: Env): Promise<FeedProfile | null> {
+  try {
+    const tokens = await getAccountTokens<{ access_token: string }>(env.DB, account.id, env.TOKEN_ENCRYPTION_KEY);
+    if (!tokens?.access_token || !account.external_account_id) return null;
+    const url =
+      `https://graph.facebook.com/v21.0/${account.external_account_id}` +
+      `?fields=username,name,biography,profile_picture_url,followers_count,follows_count,media_count` +
+      `&access_token=${encodeURIComponent(tokens.access_token)}`;
+    const res = await fetchWithRetry(url);
+    if (!res.ok) return null;
+    const j = (await res.json()) as Partial<Record<keyof FeedProfile, unknown>>;
+    const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+    const numero = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    return {
+      username: texto(j.username),
+      name: texto(j.name),
+      biography: texto(j.biography),
+      profile_picture_url: texto(j.profile_picture_url),
+      followers_count: numero(j.followers_count),
+      follows_count: numero(j.follows_count),
+      media_count: numero(j.media_count),
+    };
+  } catch {
+    return null;
+  }
 }
 
 async function fetchYoutubeFeed(account: Account, env: Env): Promise<FeedItem[]> {
