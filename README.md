@@ -189,8 +189,7 @@ funcionalidade inteira, e enquanto era aba ele herdava os **filtros da Agenda**:
 A tela imita o **perfil do app do Instagram** — @ no topo, foto, posts/seguidores/seguindo, bio,
 abas e a grade — com os dados reais da conta. No celular ela ocupa a tela inteira e as ideias
 ficam numa aba ao lado da Grade; no computador o perfil é um painel da largura de um celular, com as
-ideias num card ao lado. Na grade, o que já está no perfil aparece limpo como no app; leva marca
-(data, "rascunho", "ideia") só o que ainda não saiu.
+ideias num card ao lado.
 
 A grade tem 3 colunas, mais novo no canto superior esquerdo, com as **três** coisas que compõem a
 aparência do feed:

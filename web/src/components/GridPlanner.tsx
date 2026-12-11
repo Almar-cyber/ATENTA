@@ -346,10 +346,9 @@ export function GridPlanner({
                   <ImageIcon className="size-5" />
                 </div>
               )}
-              {/* SEM ETIQUETA, como no perfil de verdade. Etiquetar "no perfil" em cada quadrado
-                  publicado cobria a grade de rótulos iguais (24+ deles) e era o que mais a afastava
-                  do perfil que ela imita. A distinção continua, só que pelo outro lado: o que AINDA
-                  NÃO saiu é que leva marca (a data embaixo, "rascunho", "ideia"). */}
+              <span className="absolute left-1 top-1 rounded-md bg-black/60 px-1.5 py-0.5 text-xs font-medium text-white">
+                no perfil
+              </span>
               {item.is_video && <Clapperboard className="absolute right-1.5 top-1.5 size-4 text-white drop-shadow" />}
             </motion.a>
           );
@@ -395,13 +394,12 @@ export function GridPlanner({
             ) : (
               m && isVideoMime(m.mime_type) && <Clapperboard className="absolute right-1.5 top-1.5 size-4 text-white drop-shadow" />
             )}
-            {/* Publicado fica sem data, igual ao que vem do feed (ver o comentário lá em cima): é
-                a faixa de data que diz "isto ainda vai sair". */}
-            {!published && (
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1 pb-0.5 pt-3 text-center text-xs text-white">
-                {fmtDateTime(post.scheduled_for)}
-              </div>
+            {published && (
+              <span className="absolute left-1 top-1 rounded-md bg-black/60 px-1.5 py-0.5 text-xs font-medium text-white">publicado</span>
             )}
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1 pb-0.5 pt-3 text-center text-xs text-white">
+              {fmtDateTime(post.scheduled_for)}
+            </div>
           </motion.div>
         );
       })}
@@ -528,7 +526,6 @@ export function GridPlanner({
                     trocam entre si os horários que já têm — nenhuma data nova é inventada.
                   </p>
                   <p>As ideias entram no meio sem ocupar horário nenhum.</p>
-                  <p>Quadrado sem data nem etiqueta já está no seu perfil — é âncora e não se move.</p>
                   <p>A grade do perfil corta tudo em 3:4. No feed, o post mantém a proporção original.</p>
                 </PopoverContent>
               </Popover>
