@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useScheduler } from '@/store';
-import { onPrefill, onPrefillDate, onEdit, onPrefillMedia } from '@/lib/composer-bus';
+import { onPrefill, onPrefillDate, onEdit, onPrefillMedia, onCompose } from '@/lib/composer-bus';
 import { createPost, fetchMediaFile, updatePost, uploadMedia } from '@/lib/api';
 import type { CreatePostPayload } from '@/lib/api';
 import { fmtBytes, fmtDateTime, fmtDuration, isoToLocalInput, localToIso } from '@/lib/format';
@@ -249,6 +249,20 @@ export function PostComposer({
   useEffect(() => {
     return onPrefillDate((local) => {
       setScheduledLocal(local);
+      onRequestOpen?.();
+    });
+  }, []);
+
+  // Tocou na foto do perfil, no Planejar, e escolheu Post, Reel ou Story: conta e formato já vêm
+  // decididos. O resto do que estiver no formulário FICA — é o mesmo compositor que não desmonta,
+  // e um rascunho meio escrito não pode sumir porque a pessoa entrou por outra porta.
+  // `formatTouched` liga pra o formato escolhido não ser trocado por anexar um vídeo depois.
+  useEffect(() => {
+    return onCompose(({ accountId, format }) => {
+      setSelected(new Set([accountId]));
+      setFormats((f) => ({ ...f, instagram: format }));
+      setFormatTouched(true);
+      setIgTrial('');
       onRequestOpen?.();
     });
   }, []);

@@ -186,8 +186,13 @@ quarta aba da Agenda, que é onde nasceu. Duas das três peças que ele mostra n
 funcionalidade inteira, e enquanto era aba ele herdava os **filtros da Agenda**: filtrar por
 "rascunho" apagava os publicados, que são justamente as âncoras contra as quais se planeja.
 
-A tela monta a grade 3-colunas do perfil, mais novo no canto superior esquerdo, com as
-**três** coisas que compõem a aparência do feed:
+A tela imita o **perfil do app do Instagram** — @ no topo, foto, posts/seguidores/seguindo, bio,
+abas e a grade — com os dados reais da conta. No celular ela ocupa a tela inteira e as ideias
+ficam numa aba ao lado da Grade; no computador o perfil é um painel da largura de um celular, com as
+ideias num card ao lado.
+
+A grade tem 3 colunas, mais novo no canto superior esquerdo, com as **três** coisas que compõem a
+aparência do feed:
 
 | Peça | De onde vem | Arrasta? |
 | --- | --- | --- |
@@ -209,6 +214,11 @@ permutação; arrastar pra cima de um explica isso em vez de não fazer nada.
 
 Com mais de um Instagram conectado, o perfil da grade se escolhe num seletor no cabeçalho da tela:
 uma grade é UM perfil, e misturar dois desenharia um feed que nenhum dos dois vai ter.
+
+Ao lado da Grade fica a aba **Reels**: só os Reels do perfil (publicados, agendados e rascunhos), em
+9:16, como o app mostra. Ela não arrasta — a ordem é a da publicação, e quem decide a ordem é a
+Grade. E a **foto do perfil** tem um "+" no canto: tocar abre Reel, Post ou Story, e o compositor
+já vem com aquela conta marcada e o formato escolhido.
 
 ### Ideias (a lista ao lado da grade)
 
