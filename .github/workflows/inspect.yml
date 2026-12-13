@@ -54,7 +54,8 @@ jobs:
       # --- Insights: o que a coleta enxerga -------------------------------------------------------
       # Por conta (id abreviado, sem nome): quantos publicados, quantos importados da rede, quando
       # foi o último publicado e a última leitura de métrica, quantos estão congelados pelo
-      # horizonte de 60 dias, quantos estão na fila agora e quantos nunca entraram na de comentário.
+      # horizonte de 60 dias, quantos estão na fila agora, quantos nunca entraram na de comentário e
+      # quando a varredura do feed passou pela conta pela última vez (src/metrics/feedSync.ts).
       - name: Metricas por conta
         continue-on-error: true
         run: |
@@ -68,7 +69,8 @@ jobs:
             (select count(*) from post_targets pt where pt.account_id = a.id and pt.status = 'published' and pt.next_metrics_at = '9999-12-31T00:00:00.000Z') as congelados,
             (select count(*) from post_targets pt where pt.account_id = a.id and pt.status = 'published' and (pt.next_metrics_at is null or pt.next_metrics_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))) as na_fila,
             (select count(*) from post_targets pt where pt.account_id = a.id and pt.status = 'published' and pt.next_comments_at is null) as fora_da_fila_de_comentario,
-            (select max(c.created_at) from post_comments c where c.account_id = a.id) as ultimo_comentario
+            (select max(c.created_at) from post_comments c where c.account_id = a.id) as ultimo_comentario,
+            json_extract(a.extra, '$.feed_sync_at') as ultima_varredura_feed
           from accounts a
           order by a.platform
           EOSQL
