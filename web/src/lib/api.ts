@@ -228,6 +228,9 @@ export interface CreatePostPayload {
   instagram_format?: string;
   /** 'MANUAL' | 'SS_PERFORMANCE' — publica o Reel como teste, só pra quem não segue a conta. */
   instagram_trial_graduation?: string;
+  /** Mesmo id em todos os posts de uma sequência de Stories: é o que faz o servidor publicar um
+   *  quadro só depois que o anterior saiu. */
+  instagram_story_sequence?: string;
   cover_media_id?: string;
   cover_timestamp_ms?: number;
   save_as?: 'draft';

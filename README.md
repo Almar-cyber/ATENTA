@@ -350,8 +350,10 @@ se apagar ao ser atendido.
 
 **Vários Stories de uma vez**: a API publica um arquivo por Story (não existe Story em carrossel),
 mas nada impede publicar vários seguidos. Escolhendo Story com 2+ arquivos, o compositor cria **um
-post por arquivo**, espaçados de 1 minuto — o espaçamento é o que garante a ordem, já que o poller
-varre em lote. Cada Story aparece separado na lista e pode ser cancelado sozinho.
+post por arquivo**, espaçados de 1 minuto, todos com o mesmo id de sequência (`options.sequencia`).
+É o id, e não o espaçamento, que garante a ordem: o poller só começa um quadro depois que o anterior
+saiu. Se um quadro falha de vez (ou fica ambíguo), os seguintes param com o motivo em vez de
+publicar pulando ele; cancelar um quadro o tira da sequência. Cada Story aparece separado na lista.
 
 Story some em 24h e **não exibe legenda**; a API também não publica Story em carrossel nem
 elementos interativos (stickers, links, música), só a imagem/vídeo base.

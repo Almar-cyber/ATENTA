@@ -94,6 +94,13 @@ Regras que valem a pena não esquecer:
 
 - **A fila cobra a data, não espera por ela.** Mandar pra fila um post com data passada publica na
   varredura seguinte. Por isso "Reativar" devolve pra `draft`, nunca direto pra `queued`.
+- **Sequência de Stories tem ordem, não só horário.** Os quadros de uma sequência (um post por
+  arquivo, mesmo `options.sequencia`) só começam quando o anterior, na mesma conta, já saiu
+  (`vezNaSequencia`). Anterior na fila, processando ou em rascunho → espera; cancelado → não conta;
+  falhou de vez ou ambíguo → este falha com o motivo, porque publicar o resto seria pular um quadro.
+  "Anterior" é pelo horário, não por posição gravada: reordenar pela grade permuta os horários. Quem
+  espera sai da CONSULTA de claim, não só do laço — o lote é de 5 e uma sequência parada ocuparia
+  todas as vagas.
 - **Claim atômico**: `UPDATE ... WHERE status='queued'` garante que duas execuções do cron não
   publiquem o mesmo destino.
 - **Sweep de travados**: `publishing` parado além do limite volta pra `queued`.

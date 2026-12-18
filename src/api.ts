@@ -619,6 +619,11 @@ interface CreatePostBody {
   /** 'MANUAL' | 'SS_PERFORMANCE' — publica o Reel como TESTE (só pra quem não segue a conta).
    *  Ausente = Reel comum. Quem recusa combinação inválida é o validate() do adapter. */
   instagram_trial_graduation?: string;
+  /** Id da sequência de Stories a que este post pertence. O compositor cria UM post por arquivo
+   *  (a API publica um arquivo por Story) e manda o mesmo id em todos; é por ele que o poller sabe
+   *  que um quadro tem que esperar o anterior sair (vezNaSequencia em worker.ts). Só vale pra
+   *  Story do Instagram — em qualquer outro formato é ignorado. */
+  instagram_story_sequence?: string;
   cover_media_id?: string;
   cover_timestamp_ms?: number;
   save_as?: string;
@@ -695,6 +700,7 @@ interface ValidateAccountsAndMediaParams {
   instagramAsStory?: boolean;
   instagramFormat?: string;
   instagramTrialGraduation?: string;
+  instagramStorySequence?: string;
   coverMediaId?: string;
   coverTimestampMs?: number;
   // Legenda canônica e título do post + overrides por conta, pra que o validate() de cada adapter
@@ -834,6 +840,10 @@ async function validateAccountsAndMedia(env: Env, owner: string, params: Validat
     }
 
     const options: Record<string, unknown> = { ...(params.options ?? {}) };
+    // A sequência só entra pelo campo próprio, validado e restrito a Story — nunca pelo `options`
+    // cru: é ela que decide quando o poller segura um post, e um valor torto aqui seria um post
+    // parado por um vizinho que não existe.
+    delete options.sequencia;
     if (platform === 'youtube' && params.youtubePrivacyStatus) {
       options.privacyStatus = params.youtubePrivacyStatus;
     }
@@ -850,6 +860,9 @@ async function validateAccountsAndMedia(env: Env, owner: string, params: Validat
       if (format) {
         options.format = format;
         if (format === 'story') options.as_story = true;
+      }
+      if (format === 'story' && params.instagramStorySequence) {
+        options.sequencia = params.instagramStorySequence;
       }
       // Reel de teste: sai só pra quem não segue, e gradua depois. Gravado como veio, SEM conferir
       // aqui se combina com o formato — quem recusa é o validate() do adapter, que é a autoridade
@@ -956,6 +969,9 @@ async function insertTargets(
   }
 }
 
+/** Id de sequência de Stories: o compositor manda um `crypto.randomUUID()`. */
+const SEQUENCIA_VALIDA = /^[A-Za-z0-9_-]{8,64}$/;
+
 async function createPost(request: Request, owner: string, env: Env): Promise<Response> {
   let payload: CreatePostBody;
   try {
@@ -975,6 +991,9 @@ async function createPost(request: Request, owner: string, env: Env): Promise<Re
   }
   if (!payload.scheduled_for || Number.isNaN(Date.parse(payload.scheduled_for))) {
     return jsonResponse({ error: 'scheduled_for inválido' }, 400);
+  }
+  if (payload.instagram_story_sequence !== undefined && !SEQUENCIA_VALIDA.test(String(payload.instagram_story_sequence))) {
+    return jsonResponse({ error: 'instagram_story_sequence inválido' }, 400);
   }
 
   // Teto mensal. Vale pro RASCUNHO também: ele ocupa a mesma linha em `scheduled_posts` e vira post
@@ -1015,6 +1034,7 @@ async function createPost(request: Request, owner: string, env: Env): Promise<Re
     // feed sem motivo, e Story com VÍDEO publicava como Reel em silêncio, sem erro nenhum.
     instagramFormat: payload.instagram_format,
     instagramTrialGraduation: payload.instagram_trial_graduation,
+    instagramStorySequence: payload.instagram_story_sequence,
     coverMediaId: payload.cover_media_id,
     coverTimestampMs: payload.cover_timestamp_ms,
     body: payload.body,
@@ -1075,9 +1095,9 @@ async function updatePost(id: string, request: Request, owner: string, env: Env)
   // Guard applies to every PATCH, not just the full-replace branch below: the moment any target
   // moves past 'queued' (publishing/processing/published/failed/canceled/ambiguous) the whole post
   // locks. No partial/per-target editing — real complexity for near-zero benefit in a solo-user app.
-  const { results: targetRows } = await env.DB.prepare(`select account_id, status from post_targets where scheduled_post_id = ?`)
+  const { results: targetRows } = await env.DB.prepare(`select account_id, status, options from post_targets where scheduled_post_id = ?`)
     .bind(id)
-    .all<{ account_id: string; status: string }>();
+    .all<{ account_id: string; status: string; options: string }>();
   const existingTargets = targetRows ?? [];
 
   // Editável enquanto nada foi publicado de fato. Cancelado e falhou entram aqui de propósito: é
@@ -1121,6 +1141,17 @@ async function updatePost(id: string, request: Request, owner: string, env: Env)
       getTargetStatus: (accountId) => oldStatusMap.get(accountId) ?? 'queued',
     });
     if (!result.ok) return result.response;
+
+    // Editar um quadro de uma sequência de Stories não pode tirá-lo dela: os destinos são
+    // reconstruídos do zero logo abaixo, e o compositor não reenvia a sequência numa edição. Sem
+    // isto, corrigir um quadro o soltava da ordem, e ele podia sair antes dos anteriores. Só
+    // continua na sequência quem continua sendo Story — trocou pra Post, saiu dela de verdade.
+    for (const t of result.targets) {
+      if (t.options.format !== 'story') continue;
+      const antigo = existingTargets.find((o) => o.account_id === t.account.id);
+      const sequencia = antigo ? (JSON.parse(antigo.options || '{}') as { sequencia?: unknown }).sequencia : undefined;
+      if (typeof sequencia === 'string') t.options.sequencia = sequencia;
+    }
 
     // Cascades to post_target_media (ON DELETE CASCADE — migrations/0001_init.sql), so the fresh
     // insert below starts from a clean slate instead of trying to diff old vs new media rows.

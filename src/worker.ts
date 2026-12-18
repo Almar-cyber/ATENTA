@@ -529,11 +529,18 @@ async function stepClaimAndPublishDue(env: Env): Promise<void> {
     // sp.body/sp.title entram no SELECT pra rowToPostTarget resolver a legenda e o título — o
     // adapter só lê target.caption_override/target.title, e a legenda canônica mora em sp.body.
     // next_attempt_at é o backoff de retry (migração 0004): null até o destino falhar a 1ª vez.
+    // O `not exists` tira da consulta o Story que ainda não tem a vez na sequência (ver
+    // vezNaSequencia) — da CONSULTA, e não só do laço: o lote é de CLAIM_BATCH_SIZE (5), e uma
+    // sequência de seis esperando ocuparia todas as vagas, travando a fila inteira atrás dela.
     `select pt.*, sp.body, sp.title from post_targets pt
      join accounts a on a.id = pt.account_id
      join scheduled_posts sp on sp.id = pt.scheduled_post_id
      where pt.status = 'queued' and sp.scheduled_for <= ? and a.status = 'active'
        and (pt.next_attempt_at is null or pt.next_attempt_at <= ?)
+       and not exists (
+         select 1 from post_targets ant join scheduled_posts ants on ants.id = ant.scheduled_post_id
+          where ${anteriorNaSequencia('ant', 'ants', 'pt', 'sp')}
+            and ant.status in ('draft', 'queued', 'publishing', 'processing'))
      order by sp.scheduled_for asc
      limit ?`
   )
@@ -542,8 +549,16 @@ async function stepClaimAndPublishDue(env: Env): Promise<void> {
 
   for (const row of results ?? []) {
     const target = rowToPostTarget(row);
+    const vez = await vezNaSequencia(env, target);
+    // A consulta já tira quem espera; isto cobre a corrida de o quadro anterior mudar entre ela e
+    // aqui. Fica na fila, sem claim e sem criar container, e o tique seguinte pergunta de novo.
+    if (vez === 'esperar') continue;
     const claimed = await claim(env, target.id, 'queued', 'publishing');
     if (!claimed) continue; // another run already grabbed it
+    if (typeof vez === 'object') {
+      await handleFailure(env, target, 'permanent', vez.parar);
+      continue;
+    }
 
     const account = await getAccount(env, target.account_id);
     if (!account) throw new Error(`account not found: ${target.account_id}`);
@@ -567,6 +582,82 @@ async function stepClaimAndPublishDue(env: Env): Promise<void> {
       await handlePublishError(env, target, adapter, err);
     }
   }
+}
+
+/**
+ * Condição SQL: o destino `ant` é um quadro ANTERIOR ao destino `eu` na mesma sequência de Stories
+ * (mesma conta, mesmo `options.sequencia`, horário mais cedo ou, no empate, id de post menor).
+ * `antPost`/`euPost` são os aliases dos `scheduled_posts` de cada um, onde mora o horário.
+ *
+ * Um lugar só porque dois leitores precisam concordar ao pé da letra: a consulta de claim, que tira
+ * da fila quem ainda não tem a vez, e vezNaSequencia, que decide entre esperar e parar. Divergindo,
+ * um quadro podia sumir da consulta sem nunca ser parado, ou ser parado sem ter sumido.
+ */
+function anteriorNaSequencia(ant: string, antPost: string, eu: string, euPost: string): string {
+  return `${ant}.account_id = ${eu}.account_id
+    and ${ant}.id != ${eu}.id
+    and json_type(${eu}.options, '$.sequencia') = 'text'
+    and json_extract(${ant}.options, '$.sequencia') = json_extract(${eu}.options, '$.sequencia')
+    and (${antPost}.scheduled_for < ${euPost}.scheduled_for
+         or (${antPost}.scheduled_for = ${euPost}.scheduled_for and ${antPost}.id < ${euPost}.id))`;
+}
+
+/**
+ * Se este Story pode sair agora, sem furar a ordem da sequência a que ele pertence.
+ *
+ * Uma sequência de Stories é um post por arquivo (a API publica um arquivo por Story), espaçados
+ * de 1 minuto, e o horário sozinho NÃO garantia a ordem. Uma falha passageira devolve o quadro pra
+ * fila com 15 minutos de espera enquanto os seguintes saem no horário deles (quatro quadros com
+ * falha no segundo publicavam 1, 3, 4, 2), e todo Instagram passa por `processing` — um vídeo
+ * seguido de uma foto podia perder a corrida pra ela.
+ *
+ * Por isso a vez é decidida aqui, ANTES do claim: um quadro só começa quando os anteriores da
+ * mesma sequência, na mesma conta, já saíram. Custa ~2 tiques por quadro, o que ninguém que assiste
+ * percebe (Stories aparecem em ordem na bolinha, não pelo horário), e não deixa container órfão nem
+ * quadro preso em `processing` esperando o vizinho até o prazo de 6h.
+ *
+ * - anterior publicado ou cancelado → `livre` (cancelar um quadro é tirá-lo da sequência);
+ * - anterior na fila, publicando, processando ou em rascunho → `esperar`. Rascunho também espera:
+ *   é o caso de quem manda os quadros pra fila um por um, e falhar o segundo só porque o primeiro
+ *   ainda não foi mandado seria punir a ordem dos cliques;
+ * - anterior falhou de vez ou ficou ambíguo → `parar`: este falha com o motivo, e pode ser
+ *   reativado. Publicar o resto pularia um quadro, que é sair fora de ordem do mesmo jeito.
+ *
+ * "Anterior" é pelo horário (e pelo id do post no empate), não por uma posição gravada: reordenar
+ * pela grade permuta os horários (`/api/posts/reschedule`), e uma posição gravada ficaria velha.
+ */
+async function vezNaSequencia(env: Env, target: PostTarget): Promise<'livre' | 'esperar' | { parar: string }> {
+  const sequencia = (target.options as { sequencia?: unknown }).sequencia;
+  if (typeof sequencia !== 'string' || !sequencia) return 'livre';
+
+  const { results } = await env.DB.prepare(
+    `select ant.status from post_targets ant
+       join scheduled_posts ants on ants.id = ant.scheduled_post_id
+       join post_targets eu on eu.id = ?
+       join scheduled_posts eus on eus.id = eu.scheduled_post_id
+      where ${anteriorNaSequencia('ant', 'ants', 'eu', 'eus')}
+        and ant.status in ('draft', 'queued', 'publishing', 'processing', 'failed', 'ambiguous')`
+    // Lista positiva, e não `not in ('published', 'canceled')`: assim o SQLite lê pelo índice de
+    // status só os destinos ainda em aberto, em vez de varrer o histórico publicado da conta —
+    // que, com a importação do feed, pode ter milhares de linhas, e linha lida é o que o D1 cobra.
+  )
+    .bind(target.id)
+    .all<{ status: string }>();
+  const anteriores = (results ?? []).map((r) => r.status);
+
+  if (anteriores.includes('ambiguous')) {
+    return {
+      parar:
+        'Sequência parada: não dá pra saber se o Story anterior saiu, então este não foi publicado, pra não sair fora de ordem. Confira o anterior no Instagram e reative este.',
+    };
+  }
+  if (anteriores.includes('failed')) {
+    return {
+      parar:
+        'Sequência parada: o Story anterior falhou, então este não foi publicado, pra não sair fora de ordem. Reative os dois (o anterior primeiro) pra mandar de novo.',
+    };
+  }
+  return anteriores.length ? 'esperar' : 'livre';
 }
 
 // Step 2 — recheck anything left processing. Processing rows must be actively re-queried here,

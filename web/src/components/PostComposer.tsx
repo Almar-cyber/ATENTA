@@ -640,14 +640,18 @@ export function PostComposer({
         });
       } else if (storySequence) {
         // Sequência de Stories: a API da Meta publica UM arquivo por Story (não existe Story em
-        // carrossel), então cada arquivo vira um post próprio, espaçado — o intervalo é o que
-        // garante que saiam na ordem da fila, já que o poller varre em lote.
+        // carrossel), então cada arquivo vira um post próprio, espaçado. O espaçamento dá a ordem,
+        // mas não a garante — uma falha passageira atrasa um quadro e os seguintes passariam na
+        // frente. Quem garante é o id da sequência: com ele o servidor só publica um quadro depois
+        // que o anterior saiu.
+        const sequencia = crypto.randomUUID();
         for (let i = 0; i < mediaIds.length; i++) {
           await createPost({
             ...base,
             scheduled_for: new Date(startedAt + i * STORY_GAP_MINUTES * 60_000).toISOString(),
             target_account_ids: storyAccountIds,
             media_asset_ids: [mediaIds[i]],
+            instagram_story_sequence: sequencia,
           });
         }
         // As demais redes não têm Story: recebem um post só, com a fila inteira.
