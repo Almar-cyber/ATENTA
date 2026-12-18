@@ -105,3 +105,29 @@ export function onConnectRequest(fn: ConnectListener): () => void {
 export function requestConnections(): void {
   connectListeners.forEach((fn) => fn());
 }
+
+// ---------------------------------------------------------------------------
+// "Criar a partir do perfil"
+//
+// Tocar na foto do perfil, no Planejar, abre o criar do app do Instagram: Post, Reel ou Story. Aqui
+// isso vira o compositor já com a conta daquele perfil marcada e o formato escolhido — as duas
+// decisões que a pessoa acabou de tomar ao tocar ali, e que seria descortês fazê-la tomar de novo.
+// ---------------------------------------------------------------------------
+
+export interface ComposePayload {
+  accountId: string;
+  /** Formato do Instagram (`PLATFORM_FORMATS.instagram`). */
+  format: 'post' | 'reel' | 'story';
+}
+
+type ComposeListener = (p: ComposePayload) => void;
+const composeListeners = new Set<ComposeListener>();
+
+export function onCompose(fn: ComposeListener): () => void {
+  composeListeners.add(fn);
+  return () => composeListeners.delete(fn);
+}
+
+export function requestCompose(payload: ComposePayload): void {
+  composeListeners.forEach((fn) => fn(payload));
+}

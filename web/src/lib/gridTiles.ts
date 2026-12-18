@@ -3,7 +3,7 @@
 // na compilação; o de `platforms` é valor, e por isso a cadeia dele também precisa ser relativa.
 import type { GridPreview, Post, Target } from './types';
 import type { FeedItem } from './api';
-import { igFormatOf, igTrialOf } from './platforms';
+import { igFormatOf, igTrialOf, isVideoMime } from './platforms';
 
 // A montagem da grade do Instagram: quais peças entram, em que ordem, e quais podem se mover.
 //
@@ -148,4 +148,37 @@ export function buildTiles(posts: Post[], feed: FeedItem[], previews: GridPrevie
   const all = upcoming.concat(published.slice(0, MAX_PUBLISHED_ENTRIES), feedTiles, previewTiles);
   all.sort((a, b) => (a.at < b.at ? 1 : -1));
   return all;
+}
+
+/**
+ * A aba REELS do perfil: só os Reels, mais novo primeiro, como o app mostra atrás do ícone de claquete.
+ *
+ * É a MESMA montagem da grade (`buildTiles`), com a entrada filtrada — e não uma segunda regra
+ * escrita do zero, porque a grade já resolve as três coisas que erram em silêncio: o Story fora, o
+ * publicado que volta pelo feed não aparecer duas vezes, e o Reel de TESTE só entrar quando o perfil
+ * confirma que graduou (enquanto está em teste ele não aparece no perfil, nem nesta aba).
+ *
+ * Quem é Reel, do nosso lado: o que foi agendado como Reel; o post anterior ao seletor de formato
+ * com um vídeo só (era a regra antiga, vídeo = Reel); e qualquer publicado que o FEED diz que é Reel
+ * — o feed é a autoridade sobre o que está no perfil, inclusive sobre um vídeo agendado como Post
+ * que o Instagram publicou como Reel.
+ *
+ * O feed entra INTEIRO na montagem e só é filtrado depois. Filtrado antes, a "janela do feed" que
+ * decide o Reel de teste encolheria até o Reel mais antigo dele, e a regra passaria a adivinhar com
+ * menos informação do que tem.
+ */
+export function buildReelTiles(posts: Post[], feed: FeedItem[]): Tile[] {
+  const reelsDoFeed = new Set(feed.filter((item) => item.is_reel).map((item) => item.id));
+  const ehReel = (target: Target) => {
+    const formato = igFormatOf(target.options);
+    if (formato === 'reel') return true;
+    if (target.external_post_id && reelsDoFeed.has(target.external_post_id)) return true;
+    return formato === undefined && target.media.length === 1 && isVideoMime(target.media[0].mime_type);
+  };
+  const soReels: Post[] = [];
+  for (const post of posts) {
+    const targets = post.targets.filter(ehReel);
+    if (targets.length) soReels.push({ ...post, targets });
+  }
+  return buildTiles(soReels, feed, []).filter((tile) => tile.kind !== 'feed' || tile.item.is_reel);
 }

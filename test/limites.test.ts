@@ -123,6 +123,32 @@ describe('limite de posts por mês', () => {
     expect((await criarPost(novo, conta, '2026-09-10T10:00:00.000Z')).status).toBe(429);
   });
 
+  it('post importado da rede não conta — foi só registrado pra ser medido, não agendado aqui', async () => {
+    // É o que a importação de histórico (centenas de uma vez) e a varredura automática do feed
+    // gravam. Contá-los travaria o agendamento de quem só quis ver os próprios números.
+    const { gravar } = await import('../src/metrics/backfill.js');
+    await env.DB.prepare(
+      `insert into accounts (id, platform, display_name, external_account_id, status, extra, owner_id)
+       values ('acc-ig', 'instagram', 'ig', 'ext-ig', 'active', '{}', ?)`
+    )
+      .bind(novo.id)
+      .run();
+    await gravar(
+      Array.from({ length: FREE_LIMITS.postsPerMonth + 2 }, (_, i) => ({
+        external_id: `ig-${i}`,
+        publicado_em: '2026-09-01T10:00:00.000Z',
+        legenda: '',
+        url: null,
+        formato: 'post',
+        metricas: null,
+      })),
+      { id: 'acc-ig', platform: 'instagram', display_name: 'ig' } as never,
+      novo.id,
+      env
+    );
+    expect((await criarPost(novo, conta, '2026-09-10T10:00:00.000Z')).status).toBe(201);
+  });
+
   it('conta antiga passa do teto sem ser barrada', async () => {
     const antigo = await register('antigo@exemplo.com');
     await nasceuEm(antigo.id, ANTES);
