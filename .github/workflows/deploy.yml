@@ -35,12 +35,6 @@ on:
         type: boolean
         required: false
         default: true
-      # TEMPORÁRIO: sai junto com o passo "Conferir quem usa o banco da fila", logo depois de usado.
-      conferir_banco:
-        description: 'Só ler: quais Workers da conta usam o banco da fila (uma vez só)'
-        type: boolean
-        required: false
-        default: false
 
 jobs:
   deploy:
@@ -96,38 +90,3 @@ jobs:
       - name: Publicar o Worker
         if: inputs.deploy
         run: npm run deploy
-
-      # TEMPORÁRIO: sai no commit seguinte ao uso. Só lê: pra cada Worker da conta, se ele usa o D1
-      # da fila e se tem cron. O `social-scheduler` já não existia, mas o que importa não é o nome:
-      # qualquer Worker com cron e esse banco publicaria da fila com o código dele, sem conhecer o
-      # "eu posto no app".
-      - name: Conferir quem usa o banco da fila
-        if: inputs.conferir_banco
-        run: |
-          set -euo pipefail
-          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers"
-          cf() {
-            local out
-            out=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API/$1")
-            if ! echo "$out" | jq -e '.success == true' > /dev/null; then
-              echo "::error::A Cloudflare recusou $1: $(echo "$out" | jq -c '.errors' 2>/dev/null || echo "$out")" >&2
-              return 1
-            fi
-            echo "$out"
-          }
-          DB=$(grep -m1 '^database_id' wrangler.toml | cut -d'"' -f2)
-          echo "D1 da fila: $DB"
-          outros=0
-          for w in $(cf scripts | jq -r '.result[].id'); do
-            settings=$(cf "scripts/$w/settings")
-            schedules=$(cf "scripts/$w/schedules")
-            usa=$(echo "$settings" | jq --arg db "$DB" '[.result.bindings[]? | select(.type == "d1" and (.id == $db or .database_id == $db))] | length')
-            crons=$(echo "$schedules" | jq -r '[.result.schedules[]?.cron] | join(",")')
-            echo "$w: usa o D1 da fila=$usa, cron=${crons:-nenhum}"
-            if [ "$w" != atenta ] && [ "$usa" != 0 ]; then outros=1; fi
-          done
-          if [ "$outros" != 0 ]; then
-            echo "::error::Há Worker além do atenta usando o D1 da fila."
-            exit 1
-          fi
-          echo "Só o atenta usa o D1 da fila."

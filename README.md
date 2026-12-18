@@ -11,11 +11,11 @@ recursos abaixo (D1, R2) continuam com o nome antigo de propósito: renomear um 
 exigiria recriar o recurso, e `social-scheduler`/`social-scheduler-media` são só identificadores
 internos, não aparecem pra ninguém.
 
-Existe um segundo Worker chamado `social-scheduler` na mesma conta, criado em 18/08/2026 pelos
-deploys da branch `main` enquanto ela era um tronco separado. Ele não atende domínio nenhum, mas
-aponta pro MESMO D1, então continua com um Cron Trigger próprio publicando da fila. Com os dois
-troncos unificados ele virou duplicata: apague com `npx wrangler delete --name social-scheduler`
-depois de conferir no painel da Cloudflare que ele não tem secret que o `atenta` não tenha.
+Existiu um segundo Worker chamado `social-scheduler`, criado em 18/08/2026 pelos deploys da branch
+`main` enquanto ela era um tronco separado, com cron próprio e o MESMO D1 — ou seja, publicando da
+fila com código velho. Em 18/12/2026 ele já não existia na conta, e nenhum Worker além do `atenta`
+usa o D1 da fila (conferido pela API). Se algum dia aparecer outro Worker com esse `database_id` e um
+cron, é o mesmo problema: ele publica da fila sem conhecer as regras novas.
 
 ## Stack
 
