@@ -101,6 +101,13 @@ Regras que valem a pena não esquecer:
   "Anterior" é pelo horário, não por posição gravada: reordenar pela grade permuta os horários. Quem
   espera sai da CONSULTA de claim, não só do laço — o lote é de 5 e uma sequência parada ocuparia
   todas as vagas.
+- **Story do "eu posto no app" nunca é publicado pelo poller.** Com `options.lembrete` (só em Story do
+  Instagram, e só pelo campo `instagram_story_lembrete`), o destino sai da consulta de claim, pelo
+  mesmo motivo de quem espera a vez numa sequência: o lote é de 5. Ele fica `queued` até a pessoa
+  dizer "Já postei" (`POST /api/post-targets/:id/postei`), que o leva a `published` sem
+  `external_post_id` e com as duas cadências de coleta em `METRICS_NEVER` — sem id não há o que
+  medir, e nulo ali seria "devido agora". Não conta em `atrasados`: o atraso ali é da varredura, e
+  aqui não há varredura; tem contagem própria no resumo (`stories_para_postar`).
 - **Claim atômico**: `UPDATE ... WHERE status='queued'` garante que duas execuções do cron não
   publiquem o mesmo destino.
 - **Sweep de travados**: `publishing` parado além do limite volta pra `queued`.
@@ -165,7 +172,7 @@ O formato é **escolhido** no compositor, não deduzido do arquivo — porque no
 | --- | --- | --- | --- | --- |
 | **Post** | foto ou vídeo | até 10 imagens | só frame (`thumb_offset`) | sim |
 | **Reel** | um vídeo | não | imagem própria (`cover_url`) ou frame | sim |
-| **Story** | um arquivo | não — mas **vários Stories seguidos sim** (um post por arquivo, espaçados de 1min) | não | **não vai** — o campo vira nota privada, e o adapter não manda `caption` |
+| **Story** | um arquivo | não — mas **vários Stories seguidos sim** (um post por arquivo, espaçados de 1min) | não | **não vai** — o campo vira nota privada, e o adapter não manda `caption`. Opção **"eu posto no app"** (`options.lembrete`): o poller não publica, o sino avisa na hora |
 
 **Reel de teste** (`options.trial_graduation`): o Reel sai só pra quem **não segue** a conta, você
 mede o desempenho, e depois ele "gradua" — vira Reel normal, entra no feed de quem segue e aparece
@@ -260,7 +267,7 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | Método | Rota | Papel |
 | --- | --- | --- |
 | GET | `/api/accounts` | contas conectadas (nunca devolve token) |
-| GET | `/api/summary` | o Painel: destinos por status, o que travou, os 5 próximos a sair e os Reels de teste esperando decisão. Existe no servidor porque `/api/posts` é filtrada e paginada — um painel não pode mudar de número por causa de um filtro ligado noutra tela, nem contar "publicados" até o teto da página |
+| GET | `/api/summary` | o Painel: destinos por status, o que travou, os 5 próximos a sair, os Reels de teste esperando decisão e os Stories do "eu posto no app" cuja hora chegou (`stories_para_postar`, e o mais cedo em `story_a_postar`). Existe no servidor porque `/api/posts` é filtrada e paginada — um painel não pode mudar de número por causa de um filtro ligado noutra tela, nem contar "publicados" até o teto da página |
 | GET | `/api/state` | contas + agenda + pilares + resumo numa resposta só — é o que o poll do dashboard chama. Composição dos quatro handlers acima, não uma quinta query: requisição é o recurso contado do plano grátis do Workers, e o poll era quem mais gastava (4 por ciclo) |
 | GET | `/api/connect/:rede` | 302 pro consentimento, com nonce CSRF em cookie |
 | GET | `/api/posts` | agenda, com filtro de status/plataforma |
@@ -268,6 +275,7 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | PATCH | `/api/posts/:id` | edita; trancado se algum destino passou de `queued` (cancelado e falhou continuam editáveis) |
 | POST | `/api/posts/reschedule` | permuta os `scheduled_for` entre os posts dados — o conjunto de horários é invariante |
 | POST | `/api/post-targets/:id/queue` · `/cancel` · `/reactivate` | transições de status |
+| POST | `/api/post-targets/:id/postei` | "Já postei": o Story do "eu posto no app" vira `published`. Recusa (409) destino comum — o poller também o publicaria, e sairia duas vezes |
 | DELETE | `/api/post-targets/:id` | apaga o destino, e o post junto se era o último |
 | POST | `/api/media` | upload direto (≤60MB) |
 | PUT/DELETE | `/api/profile/avatar` | avatar do usuário: guarda as ESCOLHAS (~140 bytes de JSON), não uma imagem. O desenho é montado no navegador pelo Open Peeps (CC0), então não há upload, cota nem purge. Toda variante passa por allowlist (`src/lib/avatar.ts`) porque o valor volta pra dentro de um `<svg>`. Nulo = usa o padrão derivado do id, ninguém fica sem rosto |

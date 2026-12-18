@@ -11,7 +11,7 @@ import { mensagemAmigavel } from './lib/errors.js';
 import { fetchWithRetry } from './lib/http.js';
 import { notify } from './lib/notify.js';
 import { metricsFetchers } from './metrics/index.js';
-import { nextMetricsAt, nextCommentsAt } from './metrics/cadence.js';
+import { METRICS_NEVER, nextMetricsAt, nextCommentsAt } from './metrics/cadence.js';
 import { sincronizarFeeds } from './metrics/feedSync.js';
 import type { PostMetricsSnapshot, ComentarioColetado } from './metrics/index.js';
 import { OAUTH_STATE_COOKIE, clearStateCookie, decodeState, getCookie } from './lib/oauth-state.js';
@@ -282,9 +282,6 @@ async function stepPurgeOldMedia(env: Env): Promise<void> {
   }
 }
 
-// Sentinela que remove um destino da fila de coleta pra sempre (rede sem coletor, sem published_at,
-// ou passado o horizonte). É uma data absurdamente futura, então nunca volta a ser `<= agora`.
-const METRICS_NEVER = '9999-12-31T00:00:00.000Z';
 const METRICS_COLLECT_BATCH = 10;
 
 // Step 4 — coleta de métricas dos posts publicados (Fase A, design-analytics.md). Aditivo e
@@ -532,10 +529,13 @@ async function stepClaimAndPublishDue(env: Env): Promise<void> {
     // O `not exists` tira da consulta o Story que ainda não tem a vez na sequência (ver
     // vezNaSequencia) — da CONSULTA, e não só do laço: o lote é de CLAIM_BATCH_SIZE (5), e uma
     // sequência de seis esperando ocuparia todas as vagas, travando a fila inteira atrás dela.
+    // O Story com `lembrete` sai pelo mesmo motivo e pra sempre: é o "eu posto no app", que quem
+    // publica é a pessoa, e quem o tira da fila é o "Já postei" (marcarPostadoNoApp em api.ts).
     `select pt.*, sp.body, sp.title from post_targets pt
      join accounts a on a.id = pt.account_id
      join scheduled_posts sp on sp.id = pt.scheduled_post_id
      where pt.status = 'queued' and sp.scheduled_for <= ? and a.status = 'active'
+       and json_extract(pt.options, '$.lembrete') is not 1
        and (pt.next_attempt_at is null or pt.next_attempt_at <= ?)
        and not exists (
          select 1 from post_targets ant join scheduled_posts ants on ants.id = ant.scheduled_post_id

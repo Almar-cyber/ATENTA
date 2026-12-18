@@ -156,6 +156,21 @@ export const STATUS_META: Record<PostStatus, { label: string; className: string 
   ambiguous: { label: 'Indefinido', className: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-500/20 dark:text-yellow-300' },
 };
 
+/**
+ * O rótulo de status de UM destino. Igual a STATUS_META, menos o Story do "eu posto no app" na fila:
+ * "Na fila" diz que vai sair sozinho, e ele não vai — quem publica é a pessoa. Amarelo como o painel
+ * dele no detalhe do post, pra os dois se reconhecerem.
+ */
+export function statusMetaDe(t: { status: PostStatus; options?: Record<string, unknown> | null }): {
+  label: string;
+  className: string;
+} {
+  if (t.status === 'queued' && t.options?.lembrete === true) {
+    return { label: 'Você posta', className: 'bg-primary/40 text-foreground' };
+  }
+  return STATUS_META[t.status];
+}
+
 export function isVideoMime(mime: string | undefined | null): boolean {
   return !!mime && mime.indexOf('video/') === 0;
 }

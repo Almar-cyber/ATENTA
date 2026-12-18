@@ -43,6 +43,7 @@ interface Resumo {
   atencao: { rascunhos_vencidos: number; atrasados: number; retentando?: number; testes_para_decidir: number };
   proximos: Array<{ target_id: string; scheduled_for: string; status: string; titulo: string | null; media: unknown }>;
   teste_a_decidir: { post_id: string; target_id: string } | null;
+  story_a_postar: { post_id: string; target_id: string } | null;
 }
 
 async function resumoDe(user: { cookie: string }): Promise<Resumo> {
@@ -230,9 +231,16 @@ describe('GET /api/summary', () => {
   it('banco vazio devolve estrutura completa, não erro', async () => {
     const r = await resumoDe(alice);
     expect(r.por_status).toEqual({});
-    expect(r.atencao).toEqual({ rascunhos_vencidos: 0, atrasados: 0, retentando: 0, testes_para_decidir: 0 });
+    expect(r.atencao).toEqual({
+      rascunhos_vencidos: 0,
+      atrasados: 0,
+      retentando: 0,
+      testes_para_decidir: 0,
+      stories_para_postar: 0,
+    });
     expect(r.proximos).toEqual([]);
     expect(r.teste_a_decidir).toBeNull();
+    expect(r.story_a_postar).toBeNull();
   });
 });
 

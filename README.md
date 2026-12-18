@@ -363,6 +363,15 @@ pré-visualização também muda: em vez do card de feed, um visor 9:16 que toca
 (barras de progresso, toque nas laterais pra voltar/avançar, segurar pausa) e mostra, a pedido, as
 faixas que o @ e a caixa de resposta cobrem.
 
+**"Eu posto no app"**: como a API não põe música, figurinha nem link, o Story tem um ajuste a mais,
+**Quem publica o Story** — o ATENTA na hora marcada, ou você no app. Escolhendo você, o poller nunca
+publica aquele Story (`options.lembrete`). Na hora marcada ele vira pendência no **sino** (ponto roxo,
+não vermelho: nada quebrou) e no **Painel**, e abrir leva ao post com o arquivo pronto: no celular,
+**Compartilhar no Instagram** abre a folha do sistema com o arquivo; no computador, **Baixar
+arquivo**. A nota fica ao lado, com "Copiar". **Já postei** marca como publicado (sem id da rede —
+não há como saber o do que foi postado fora) e, numa sequência, já passa pro Story seguinte. Não há
+e-mail nem push: o aviso existe só com o dashboard aberto, por escolha.
+
 No **YouTube** a escolha (Vídeo / Short) é só previsão: a API não tem flag de Short — o YouTube
 classifica sozinho quando o vídeo é vertical e tem até 3min. A opção ajusta a pré-visualização e os
 avisos. As demais redes têm um formato só e nem mostram o seletor.

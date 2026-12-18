@@ -2,6 +2,7 @@ import { adapters } from './adapters/index.js';
 import { metricsReady, missingMetricsScopes } from './lib/scopes.js';
 import { probeInstagramHistory, probeYoutubeHistory } from './metrics/probe.js';
 import { importInstagram, importYoutube } from './metrics/backfill.js';
+import { METRICS_NEVER } from './metrics/cadence.js';
 import { nowIso, rowToAccount, rowToMediaAsset } from './lib/db.js';
 import { getAccountTokens } from './lib/tokens.js';
 import { fetchWithRetry } from './lib/http.js';
@@ -257,6 +258,10 @@ export async function handleApiRequest(request: Request, url: URL, env: Env, own
   // original já pode ter passado, e voltar direto pra fila publicaria na hora seguinte).
   const reactivateMatch = /^\/api\/post-targets\/([^/]+)\/reactivate$/.exec(pathname);
   if (reactivateMatch && method === 'POST') return reactivateTarget(reactivateMatch[1], owner, env);
+
+  // Story que você postou no app (o "eu posto no app" do compositor): sai da fila como publicado.
+  const posteiMatch = /^\/api\/post-targets\/([^/]+)\/postei$/.exec(pathname);
+  if (posteiMatch && method === 'POST') return marcarPostadoNoApp(posteiMatch[1], owner, env);
 
   const deleteTargetMatch = /^\/api\/post-targets\/([^/]+)$/.exec(pathname);
   if (deleteTargetMatch && method === 'DELETE') return deleteTarget(deleteTargetMatch[1], owner, env);
@@ -624,6 +629,8 @@ interface CreatePostBody {
    *  que um quadro tem que esperar o anterior sair (vezNaSequencia em worker.ts). Só vale pra
    *  Story do Instagram — em qualquer outro formato é ignorado. */
   instagram_story_sequence?: string;
+  /** Story do Instagram que VOCÊ posta no app, em vez do poller. Ver LEMBRETE em options. */
+  instagram_story_lembrete?: boolean;
   cover_media_id?: string;
   cover_timestamp_ms?: number;
   save_as?: string;
@@ -662,6 +669,8 @@ interface UpdatePostBody {
   /** 'MANUAL' | 'SS_PERFORMANCE' — publica o Reel como TESTE (só pra quem não segue a conta).
    *  Ausente = Reel comum. Quem recusa combinação inválida é o validate() do adapter. */
   instagram_trial_graduation?: string;
+  /** Mesmo campo do createPost. O compositor reenvia a escolha a cada edição: ausente = desliga. */
+  instagram_story_lembrete?: boolean;
   cover_media_id?: string;
   cover_timestamp_ms?: number;
   target_caption_overrides?: Record<string, string>;
@@ -701,6 +710,7 @@ interface ValidateAccountsAndMediaParams {
   instagramFormat?: string;
   instagramTrialGraduation?: string;
   instagramStorySequence?: string;
+  instagramStoryLembrete?: boolean;
   coverMediaId?: string;
   coverTimestampMs?: number;
   // Legenda canônica e título do post + overrides por conta, pra que o validate() de cada adapter
@@ -844,6 +854,9 @@ async function validateAccountsAndMedia(env: Env, owner: string, params: Validat
     // cru: é ela que decide quando o poller segura um post, e um valor torto aqui seria um post
     // parado por um vizinho que não existe.
     delete options.sequencia;
+    // Mesma regra pro lembrete: é ele que tira o post da fila do poller, então só entra pelo campo
+    // próprio e só em Story do Instagram.
+    delete options.lembrete;
     if (platform === 'youtube' && params.youtubePrivacyStatus) {
       options.privacyStatus = params.youtubePrivacyStatus;
     }
@@ -863,6 +876,13 @@ async function validateAccountsAndMedia(env: Env, owner: string, params: Validat
       }
       if (format === 'story' && params.instagramStorySequence) {
         options.sequencia = params.instagramStorySequence;
+      }
+      // "Eu posto no app": o poller nunca publica este destino. Na hora marcada ele vira pendência
+      // no sino e no Painel, e quem tira da fila é você, com "Já postei" (marcarPostadoNoApp). Existe
+      // porque a API não põe música, figurinha nem link num Story, e o app põe. Só Story: Post e
+      // Reel não perdem nada saindo pela API.
+      if (format === 'story' && params.instagramStoryLembrete === true) {
+        options.lembrete = true;
       }
       // Reel de teste: sai só pra quem não segue, e gradua depois. Gravado como veio, SEM conferir
       // aqui se combina com o formato — quem recusa é o validate() do adapter, que é a autoridade
@@ -1035,6 +1055,7 @@ async function createPost(request: Request, owner: string, env: Env): Promise<Re
     instagramFormat: payload.instagram_format,
     instagramTrialGraduation: payload.instagram_trial_graduation,
     instagramStorySequence: payload.instagram_story_sequence,
+    instagramStoryLembrete: payload.instagram_story_lembrete,
     coverMediaId: payload.cover_media_id,
     coverTimestampMs: payload.cover_timestamp_ms,
     body: payload.body,
@@ -1131,6 +1152,7 @@ async function updatePost(id: string, request: Request, owner: string, env: Env)
       instagramAsStory: payload.instagram_as_story,
       instagramFormat: payload.instagram_format,
       instagramTrialGraduation: payload.instagram_trial_graduation,
+      instagramStoryLembrete: payload.instagram_story_lembrete,
       coverMediaId: payload.cover_media_id,
       coverTimestampMs: payload.cover_timestamp_ms,
       body: payload.body,
@@ -1782,7 +1804,7 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
   const inicioJanelaTeste = new Date(agora.getTime() - TESTE_DECISAO_FECHA_MS).toISOString();
   const fimJanelaTeste = new Date(agora.getTime() - TESTE_DECISAO_ABRE_MS).toISOString();
 
-  const [contagens, proximos, testes] = await Promise.all([
+  const [contagens, proximos, testes, lembretes] = await Promise.all([
     env.DB.prepare(
       `select pt.status as status,
               count(*) as total,
@@ -1791,7 +1813,11 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
               -- invisível do app hoje, e a razão principal deste painel existir.
               sum(case when pt.status = 'draft' and sp.scheduled_for < ? then 1 else 0 end) as vencidos,
               -- Na fila e já passou da folga: a varredura devia ter pegado e não pegou.
-              sum(case when pt.status = 'queued' and sp.scheduled_for < ? then 1 else 0 end) as atrasados,
+              -- O Story que VOCÊ posta no app fica na fila de propósito até o "Já postei", e o poller
+              -- nunca o pega: contá-lo aqui seria acusar a varredura de um atraso que é seu. Ele tem
+              -- contagem própria (stories_para_postar), mais abaixo.
+              sum(case when pt.status = 'queued' and sp.scheduled_for < ?
+                        and json_extract(pt.options, '$.lembrete') is not 1 then 1 else 0 end) as atrasados,
               -- JÁ TENTOU E FALHOU, mas voltou pra fila pro retry. Conta separado porque é o estado
               -- mais enganoso do app: na lista ele é idêntico a um post que só está esperando a
               -- hora, e a mensagem de erro fica escondida no modal de detalhe. Sem isto, a falha só
@@ -1845,6 +1871,22 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
     )
       .bind(owner, fimJanelaTeste, inicioJanelaTeste)
       .all<{ post_id: string; target_id: string }>(),
+
+    // Stories do "eu posto no app" cuja hora chegou. Sem folga nenhuma, ao contrário de
+    // "atrasados": aqui ninguém mais vai agir, o aviso É o que acontece na hora marcada.
+    // O mais cedo primeiro, que numa sequência é o primeiro quadro — é nele que a pendência abre.
+    env.DB.prepare(
+      `select sp.id as post_id, pt.id as target_id
+         from post_targets pt
+         join scheduled_posts sp on sp.id = pt.scheduled_post_id
+        where sp.owner_id = ?
+          and pt.status = 'queued'
+          and json_extract(pt.options, '$.lembrete') = 1
+          and sp.scheduled_for <= ?
+        order by sp.scheduled_for asc, sp.id asc`
+    )
+      .bind(owner, agoraIso)
+      .all<{ post_id: string; target_id: string }>(),
   ]);
 
   const porStatus: Record<string, number> = {};
@@ -1865,10 +1907,18 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
   );
 
   const linhasTestes = testes.results ?? [];
+  const linhasLembretes = lembretes.results ?? [];
 
   return jsonResponse({
     por_status: porStatus,
-    atencao: { rascunhos_vencidos: vencidos, atrasados, retentando, testes_para_decidir: linhasTestes.length },
+    atencao: {
+      rascunhos_vencidos: vencidos,
+      atrasados,
+      retentando,
+      testes_para_decidir: linhasTestes.length,
+      stories_para_postar: linhasLembretes.length,
+    },
+    story_a_postar: linhasLembretes[0] ?? null,
     // O mais antigo, pra pendência abrir NUM post em vez de numa lista filtrada: "published" como
     // filtro da Agenda devolveria tudo que já saiu, e o teste sumiria no meio.
     teste_a_decidir: linhasTestes[0] ?? null,
@@ -1882,6 +1932,9 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
       // No YouTube o conteúdo é o título e o corpo vem vazio — mesma queda que o listMetrics faz.
       titulo: r.caption_override?.trim() || r.body?.trim() || r.title || null,
       formato: (JSON.parse(r.options || '{}') as { format?: string }).format ?? null,
+      // Story do "eu posto no app": o card diz que quem publica é você, senão o Painel prometeria
+      // uma saída automática que não vai acontecer.
+      voce_posta: (JSON.parse(r.options || '{}') as { lembrete?: unknown }).lembrete === true,
       // Só a primeira mídia: é a capa do carrossel, que é o que a miniatura precisa mostrar.
       media: midiaPorDestino.get(r.target_id)?.[0] ?? null,
     })),
@@ -2447,6 +2500,37 @@ async function deleteTarget(targetId: string, owner: string, env: Env): Promise<
   }
 
   return jsonResponse({ ok: true, post_deleted: postDeleted });
+}
+
+/**
+ * "Já postei": o Story que você ia postar no app saiu. Vira `published` sem `external_post_id` —
+ * não há como saber o id do que foi postado fora daqui, e inventar um seria pior que não ter.
+ *
+ * As duas cadências de coleta já nascem em NUNCA: sem id não há o que medir nem que comentário ler,
+ * e nulo ali significa "devido agora" (design.md §3) — a linha voltaria pra coleta a cada volta só
+ * pra descobrir de novo que não tem id.
+ *
+ * Só vale pro destino marcado como lembrete. Num destino comum, "já postei" seria a pessoa dizer
+ * que publicou à mão o que o poller também vai publicar, e o resultado é o post duas vezes.
+ */
+async function marcarPostadoNoApp(targetId: string, owner: string, env: Env): Promise<Response> {
+  const agora = nowIso();
+  const { results } = await env.DB.prepare(
+    `update post_targets
+        set status = 'published', published_at = ?, last_error = null, updated_at = ?,
+            next_metrics_at = ?, next_comments_at = ?
+      where id = ? and status in ('draft', 'queued')
+        and json_extract(options, '$.lembrete') = 1
+        and scheduled_post_id in (select id from scheduled_posts where owner_id = ?)
+      returning id`
+  )
+    .bind(agora, agora, METRICS_NEVER, METRICS_NEVER, targetId, owner)
+    .all<{ id: string }>();
+
+  if ((results?.length ?? 0) === 0) {
+    return jsonResponse({ error: 'só dá pra marcar como postado um Story que você ia postar no app e que ainda não saiu' }, 409);
+  }
+  return jsonResponse({ ok: true });
 }
 
 async function queueTarget(targetId: string, owner: string, env: Env): Promise<Response> {

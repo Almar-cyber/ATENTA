@@ -528,7 +528,7 @@ function Dashboard({
 
       <InstagramAusenteDialog motivo={instagramAusente} onClose={() => setInstagramAusente(null)} />
 
-      <PostDialog selection={selection} onClose={() => setSelection(null)} />
+      <PostDialog selection={selection} onClose={() => setSelection(null)} onTrocar={setSelection} />
     </div>
   );
 }

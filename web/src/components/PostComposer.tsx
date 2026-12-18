@@ -103,6 +103,10 @@ export function PostComposer({
   // Reel de teste: '' = Reel comum. Guardado à parte de `formats` porque NÃO é um formato — é uma
   // opção do Reel (mesmo `media_type`, um `trial_params` a mais). Ver INSTAGRAM_TRIAL_GRADUATIONS.
   const [igTrial, setIgTrial] = useState('');
+  // Story que VOCÊ posta no app: o poller não publica, e na hora marcada o sino e o Painel avisam.
+  // Opção do Story e não formato, pelo mesmo critério do Reel de teste: não muda o media_type. Existe
+  // porque a API não põe música, figurinha nem link num Story, e o app põe.
+  const [igPostaNoApp, setIgPostaNoApp] = useState(false);
   const isReel = formats.instagram === 'reel';
   const [ytPrivacy, setYtPrivacy] = useState('');
   const [pinBoard, setPinBoard] = useState('');
@@ -143,6 +147,7 @@ export function PostComposer({
       setTagId(post.tag?.id ?? null);
       setFormats((f) => ({ ...f, instagram: igFormatOf(target.options) ?? 'post' }));
       setIgTrial(igTrialOf(target.options) ?? '');
+      setIgPostaNoApp(target.options?.lembrete === true);
       setFormatTouched(true);
       setQueue(
         (target.media ?? []).map((m) => ({
@@ -194,6 +199,7 @@ export function PostComposer({
         instagram: igFormatOf(post.targets.find((t) => t.platform === 'instagram')?.options) ?? 'post',
       }));
       setIgTrial(igTrialOf(post.targets.find((t) => t.platform === 'instagram')?.options) ?? '');
+      setIgPostaNoApp(post.targets.find((t) => t.platform === 'instagram')?.options?.lembrete === true);
       setFormatTouched(true);
       setQueue(
         (post.targets[0]?.media ?? []).map((m) => ({
@@ -263,6 +269,7 @@ export function PostComposer({
       setFormats((f) => ({ ...f, instagram: format }));
       setFormatTouched(true);
       setIgTrial('');
+      setIgPostaNoApp(false);
       onRequestOpen?.();
     });
   }, []);
@@ -351,6 +358,7 @@ export function PostComposer({
     setQueue([]);
     setFormats({ instagram: 'post', youtube: 'video' });
     setFormatTouched(false);
+    setIgPostaNoApp(false);
     setYtPrivacy('');
     setPinBoard('');
     setTiktokPrivacy('');
@@ -570,9 +578,13 @@ export function PostComposer({
   /** O Reel de teste é ajuste de rede, mas só existe quando o formato escolhido é Reel. */
   const mostrarTesteIg = isReel && selectedAccounts.some((a) => a.platform === 'instagram');
 
+  /** "Quem publica" só existe no Story: é o único formato que perde algo saindo pela API. */
+  const mostrarQuemPublicaIg = isStory && selectedAccounts.some((a) => a.platform === 'instagram');
+
   /** Alguma rede escolhida tem campo próprio? Decide se o bloco "Ajustes por rede" existe. */
   const temAjustesDeRede =
     mostrarTesteIg ||
+    mostrarQuemPublicaIg ||
     selectedAccounts.some((a) => a.platform === 'youtube' || a.platform === 'pinterest' || a.platform === 'tiktok');
 
   const hasBlockingProblem = hints.some((h) => h.problem);
@@ -635,6 +647,9 @@ export function PostComposer({
         // teste escolhido antes — o servidor recusaria, e o estado fica guardado pra quando a
         // pessoa voltar pro Reel.
         instagram_trial_graduation: (isReel && igTrial) || undefined,
+        // Mesma régua do teste: só viaja com Story escolhido. Numa edição a ausência DESLIGA (o
+        // servidor reconstrói os destinos do zero), então o compositor sempre manda o que está na tela.
+        instagram_story_lembrete: (isStory && igPostaNoApp) || undefined,
         cover_media_id: coverMediaId,
         cover_timestamp_ms: Number.isFinite(coverMs) ? coverMs : undefined,
         save_as: asDraft ? 'draft' : undefined,
@@ -686,9 +701,12 @@ export function PostComposer({
       toast.success(
         editingPostId
           ? 'Post atualizado.'
-          : storySequence
-            ? `${mediaIds.length} Stories agendados, um a cada ${STORY_GAP_MINUTES}min.`
-            : asDraft
+          : isStory && igPostaNoApp && !asDraft
+            ? // Não "agendado": nada vai sair sozinho, e a pessoa precisa saber disso ao fechar o modal.
+              `${storySequence ? `${mediaIds.length} Stories marcados` : 'Story marcado'} — na hora, o sino avisa pra você postar.`
+            : storySequence
+              ? `${mediaIds.length} Stories agendados, um a cada ${STORY_GAP_MINUTES}min.`
+              : asDraft
               ? 'Rascunho salvo.'
               : 'Post agendado com sucesso.'
       );
@@ -1042,6 +1060,32 @@ export function PostComposer({
                 </Select>
                 <p className="text-xs text-muted-foreground">
                   {(INSTAGRAM_TRIAL_GRADUATIONS.find((g) => g.id === igTrial) ?? INSTAGRAM_TRIAL_GRADUATIONS[0]).hint}
+                </p>
+              </div>
+            )}
+
+            {/* Quem publica o Story. Mesmo `Select` do "Quem vê primeiro", pela mesma razão (frases,
+                não palavras). As duas dicas são RESSALVAS, não descrições: o que a API não faz, e o
+                que o ATENTA faz no lugar — é o que decide a escolha. */}
+            {mostrarQuemPublicaIg && (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <PlatformIcon platform="instagram" className="size-3.5 shrink-0" />
+                  <Label>Quem publica o Story</Label>
+                </div>
+                <Select value={igPostaNoApp ? 'app' : 'atenta'} onValueChange={(v) => setIgPostaNoApp(v === 'app')}>
+                  <SelectTrigger className="w-full" aria-label="Quem publica o Story">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="atenta">O ATENTA, na hora marcada</SelectItem>
+                    <SelectItem value="app">Eu, no app (o ATENTA avisa)</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  {igPostaNoApp
+                    ? 'Na hora, o sino e o Painel avisam e te entregam o arquivo pra compartilhar no Instagram — aí dá pra pôr música, figurinha e link.'
+                    : 'Sai só a imagem ou o vídeo: a API não põe música, figurinha nem link.'}
                 </p>
               </div>
             )}
