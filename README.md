@@ -356,7 +356,12 @@ saiu. Se um quadro falha de vez (ou fica ambíguo), os seguintes param com o mot
 publicar pulando ele; cancelar um quadro o tira da sequência. Cada Story aparece separado na lista.
 
 Story some em 24h e **não exibe legenda**; a API também não publica Story em carrossel nem
-elementos interativos (stickers, links, música), só a imagem/vídeo base.
+elementos interativos (stickers, links, música), só a imagem/vídeo base. Por isso, com só Instagram
+marcado, o campo de legenda vira **"Nota pra você"**: o que pôr no app depois (a música, quem marcar,
+o link). A nota fica só aqui — o adapter não manda `caption` num container de Story. A
+pré-visualização também muda: em vez do card de feed, um visor 9:16 que toca a sequência como o app
+(barras de progresso, toque nas laterais pra voltar/avançar, segurar pausa) e mostra, a pedido, as
+faixas que o @ e a caixa de resposta cobrem.
 
 No **YouTube** a escolha (Vídeo / Short) é só previsão: a API não tem flag de Short — o YouTube
 classifica sozinho quando o vídeo é vertical e tem até 3min. A opção ajusta a pré-visualização e os

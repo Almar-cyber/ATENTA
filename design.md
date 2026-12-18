@@ -165,7 +165,7 @@ O formato é **escolhido** no compositor, não deduzido do arquivo — porque no
 | --- | --- | --- | --- | --- |
 | **Post** | foto ou vídeo | até 10 imagens | só frame (`thumb_offset`) | sim |
 | **Reel** | um vídeo | não | imagem própria (`cover_url`) ou frame | sim |
-| **Story** | um arquivo | não — mas **vários Stories seguidos sim** (um post por arquivo, espaçados de 1min) | não | **ignorada** |
+| **Story** | um arquivo | não — mas **vários Stories seguidos sim** (um post por arquivo, espaçados de 1min) | não | **não vai** — o campo vira nota privada, e o adapter não manda `caption` |
 
 **Reel de teste** (`options.trial_graduation`): o Reel sai só pra quem **não segue** a conta, você
 mede o desempenho, e depois ele "gradua" — vira Reel normal, entra no feed de quem segue e aparece

@@ -402,6 +402,11 @@ export function PostComposer({
   // só ela. Se a conta da aba for desmarcada, cai de volta pra 'all'.
   const activeAccount = activeTab === 'all' ? null : (selectedAccounts.find((a) => a.id === activeTab) ?? null);
   const tabAccounts = activeAccount ? [activeAccount] : selectedAccounts;
+  // Story não tem legenda — a API publica só a imagem/vídeo. Quando todas as contas da aba saem
+  // como Story do Instagram, o campo deixa de ser legenda e vira NOTA PRA VOCÊ: o que pôr no app
+  // (a música, o @, o link), guardada aqui e nunca mandada à Meta (o adapter não envia `caption`
+  // em container de Story). Com outra rede junto, continua legenda — pra ela.
+  const notaDoStory = isStory && tabAccounts.length > 0 && tabAccounts.every((a) => a.platform === 'instagram');
 
   // Dicas classificadas por CAMPO, pra cada aviso aparecer junto do campo que o causou (o de
   // mídia embaixo do seletor de arquivos, o de legenda embaixo do textarea) em vez de tudo
@@ -414,7 +419,13 @@ export function PostComposer({
     for (const a of tabAccounts) {
       const name = PLATFORM_LABELS[a.platform];
       const effectiveCaption = captionOverrides[a.id] ?? body;
-      const limit = PLATFORM_CAPTION_LIMITS[a.platform];
+      // Story não tem legenda: o campo vira nota (ver `notaDoStory`), e contar "0/2200" pra ela
+      // seria medir uma coisa que não vai pra lugar nenhum.
+      const storyDoIg = a.platform === 'instagram' && isStory;
+      const limit = storyDoIg ? null : PLATFORM_CAPTION_LIMITS[a.platform];
+      if (storyDoIg && effectiveCaption.trim() && tabAccounts.some((o) => !(o.platform === 'instagram'))) {
+        out.push({ field: 'caption', problem: false, text: 'A legenda não aparece no Story do Instagram' });
+      }
       if (limit != null) {
         const over = effectiveCaption.length > limit;
         out.push({
@@ -443,7 +454,7 @@ export function PostComposer({
           // Story é a exceção: não existe Story em carrossel, mas dá pra publicar vários seguidos —
           // então em vez de barrar, o compositor divide em uma sequência (ver storySequence).
           if (spec.id === 'story') {
-            out.push({ field: 'media', problem: false, text: `Vão sair ${count} Stories, um a cada ${STORY_GAP_MINUTES}min` });
+            out.push({ field: 'media', problem: false, text: `Vão sair ${count} Stories em sequência, na ordem da fila` });
           } else {
             out.push({ field: 'media', problem: true, text: `Deixe um arquivo só — ${spec.label} não aceita carrossel` });
           }
@@ -516,7 +527,7 @@ export function PostComposer({
     // Duas contas da mesma rede geravam a mesma dica duas vezes ("Instagram: 0/2200" repetido).
     const seen = new Set<string>();
     return out.filter((h) => (seen.has(h.text) ? false : (seen.add(h.text), true)));
-  }, [tabAccounts, body, queue, formats, captionOverrides, needsFeedRatio, selectedAccounts, tiktokPrivacy]);
+  }, [tabAccounts, body, queue, formats, captionOverrides, needsFeedRatio, selectedAccounts, tiktokPrivacy, isStory]);
 
   // O preview segue a aba: 'all' mostra todas as contas, uma aba de conta mostra só ela.
   const previewItems: KeyedPreviewInput[] = useMemo(
@@ -533,9 +544,10 @@ export function PostComposer({
           // A capa é o que a rede mostra parado no feed — então é ela que o preview deve mostrar,
           // não um frame do vídeo. Só pra quem aceita imagem de capa (YouTube/Instagram).
           cover: coverFile && (a.platform === 'youtube' || a.platform === 'instagram') ? coverFile : undefined,
+          quando: scheduledLocal ? localToIso(scheduledLocal) : undefined,
         },
       })),
-    [tabAccounts, body, captionOverrides, title, queue, formats, coverFile]
+    [tabAccounts, body, captionOverrides, title, queue, formats, coverFile, scheduledLocal]
   );
 
   // Só habilita o que faz sentido no estado atual: agendar exige conta + data + nenhum problema
@@ -791,7 +803,13 @@ export function PostComposer({
               quando anexar mais um é a próxima ação possível. */}
           {queue.length > 0 && (
             <p className="text-xs text-muted-foreground">
-              {queue.length > 1 ? 'Segure e arraste pra reordenar.' : '2+ arquivos viram carrossel.'}
+              {isStory && selectedAccounts.some((a) => a.platform === 'instagram')
+                ? queue.length > 1
+                  ? 'Segure e arraste pra mudar a ordem dos Stories.'
+                  : '2+ arquivos viram uma sequência de Stories.'
+                : queue.length > 1
+                  ? 'Segure e arraste pra reordenar.'
+                  : '2+ arquivos viram carrossel.'}
             </p>
           )}
           <ComposerHints hints={hints} field="media" />
@@ -874,7 +892,28 @@ export function PostComposer({
           </Tabs>
         )}
 
-        {activeAccount ? (
+        {notaDoStory ? (
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <Label htmlFor="f-nota">Nota pra você</Label>
+              <span className="rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                não é publicada
+              </span>
+            </div>
+            <Textarea
+              id="f-nota"
+              value={activeAccount ? (captionOverrides[activeAccount.id] ?? body) : body}
+              onChange={(e) =>
+                activeAccount
+                  ? setCaptionOverrides((prev) => ({ ...prev, [activeAccount.id]: e.target.value }))
+                  : setBody(e.target.value)
+              }
+              placeholder="Ex.: pôr a música tal, marcar @fulano, link da loja"
+              className="min-h-16"
+            />
+            <p className="text-xs text-muted-foreground">Story não tem legenda. A nota fica só aqui, pra lembrar o que pôr no app.</p>
+          </div>
+        ) : activeAccount ? (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <Label htmlFor="f-body-account">Legenda de {activeAccount.display_name}</Label>

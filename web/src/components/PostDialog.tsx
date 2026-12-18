@@ -196,6 +196,7 @@ export function PostDialog({ selection, onClose }: { selection: DialogSelection 
                       public_url: m.public_url,
                     })),
                     format: igFormatOf(target.options),
+                    quando: post.scheduled_for,
                   }}
                 />
               </div>
