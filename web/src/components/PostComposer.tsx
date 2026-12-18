@@ -8,8 +8,9 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useScheduler } from '@/store';
-import { onPrefill, onPrefillDate, onEdit, onPrefillMedia } from '@/lib/composer-bus';
+import { onPrefill, onPrefillDate, onEdit, onPrefillMedia, onCompose } from '@/lib/composer-bus';
 import { createPost, fetchMediaFile, updatePost, uploadMedia } from '@/lib/api';
+import { STORY_GAP_MINUTES, criarSequenciaDeStories, subirFila } from '@/lib/stories';
 import type { CreatePostPayload } from '@/lib/api';
 import { fmtBytes, fmtDateTime, fmtDuration, isoToLocalInput, localToIso } from '@/lib/format';
 import { readMediaMetadata } from '@/lib/mediaMetadata';
@@ -57,10 +58,6 @@ function defaultDraftSlot(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T09:00`;
 }
 
-// Intervalo entre os Stories de uma sequência. O poller varre a cada 10min e publica em lote; sem
-// um espaçamento no `scheduled_for`, a ordem em que apareceriam no perfil seria a da consulta, não
-// a da fila de mídia.
-const STORY_GAP_MINUTES = 1;
 
 function newKey() {
   return crypto.randomUUID();
@@ -103,6 +100,10 @@ export function PostComposer({
   // Reel de teste: '' = Reel comum. Guardado à parte de `formats` porque NÃO é um formato — é uma
   // opção do Reel (mesmo `media_type`, um `trial_params` a mais). Ver INSTAGRAM_TRIAL_GRADUATIONS.
   const [igTrial, setIgTrial] = useState('');
+  // Story que VOCÊ posta no app: o poller não publica, e na hora marcada o sino e o Painel avisam.
+  // Opção do Story e não formato, pelo mesmo critério do Reel de teste: não muda o media_type. Existe
+  // porque a API não põe música, figurinha nem link num Story, e o app põe.
+  const [igPostaNoApp, setIgPostaNoApp] = useState(false);
   const isReel = formats.instagram === 'reel';
   const [ytPrivacy, setYtPrivacy] = useState('');
   const [pinBoard, setPinBoard] = useState('');
@@ -143,6 +144,7 @@ export function PostComposer({
       setTagId(post.tag?.id ?? null);
       setFormats((f) => ({ ...f, instagram: igFormatOf(target.options) ?? 'post' }));
       setIgTrial(igTrialOf(target.options) ?? '');
+      setIgPostaNoApp(target.options?.lembrete === true);
       setFormatTouched(true);
       setQueue(
         (target.media ?? []).map((m) => ({
@@ -194,6 +196,7 @@ export function PostComposer({
         instagram: igFormatOf(post.targets.find((t) => t.platform === 'instagram')?.options) ?? 'post',
       }));
       setIgTrial(igTrialOf(post.targets.find((t) => t.platform === 'instagram')?.options) ?? '');
+      setIgPostaNoApp(post.targets.find((t) => t.platform === 'instagram')?.options?.lembrete === true);
       setFormatTouched(true);
       setQueue(
         (post.targets[0]?.media ?? []).map((m) => ({
@@ -249,6 +252,21 @@ export function PostComposer({
   useEffect(() => {
     return onPrefillDate((local) => {
       setScheduledLocal(local);
+      onRequestOpen?.();
+    });
+  }, []);
+
+  // Tocou na foto do perfil, no Planejar, e escolheu Post, Reel ou Story: conta e formato já vêm
+  // decididos. O resto do que estiver no formulário FICA — é o mesmo compositor que não desmonta,
+  // e um rascunho meio escrito não pode sumir porque a pessoa entrou por outra porta.
+  // `formatTouched` liga pra o formato escolhido não ser trocado por anexar um vídeo depois.
+  useEffect(() => {
+    return onCompose(({ accountId, format }) => {
+      setSelected(new Set([accountId]));
+      setFormats((f) => ({ ...f, instagram: format }));
+      setFormatTouched(true);
+      setIgTrial('');
+      setIgPostaNoApp(false);
       onRequestOpen?.();
     });
   }, []);
@@ -337,6 +355,7 @@ export function PostComposer({
     setQueue([]);
     setFormats({ instagram: 'post', youtube: 'video' });
     setFormatTouched(false);
+    setIgPostaNoApp(false);
     setYtPrivacy('');
     setPinBoard('');
     setTiktokPrivacy('');
@@ -388,6 +407,11 @@ export function PostComposer({
   // só ela. Se a conta da aba for desmarcada, cai de volta pra 'all'.
   const activeAccount = activeTab === 'all' ? null : (selectedAccounts.find((a) => a.id === activeTab) ?? null);
   const tabAccounts = activeAccount ? [activeAccount] : selectedAccounts;
+  // Story não tem legenda — a API publica só a imagem/vídeo. Quando todas as contas da aba saem
+  // como Story do Instagram, o campo deixa de ser legenda e vira NOTA PRA VOCÊ: o que pôr no app
+  // (a música, o @, o link), guardada aqui e nunca mandada à Meta (o adapter não envia `caption`
+  // em container de Story). Com outra rede junto, continua legenda — pra ela.
+  const notaDoStory = isStory && tabAccounts.length > 0 && tabAccounts.every((a) => a.platform === 'instagram');
 
   // Dicas classificadas por CAMPO, pra cada aviso aparecer junto do campo que o causou (o de
   // mídia embaixo do seletor de arquivos, o de legenda embaixo do textarea) em vez de tudo
@@ -400,7 +424,13 @@ export function PostComposer({
     for (const a of tabAccounts) {
       const name = PLATFORM_LABELS[a.platform];
       const effectiveCaption = captionOverrides[a.id] ?? body;
-      const limit = PLATFORM_CAPTION_LIMITS[a.platform];
+      // Story não tem legenda: o campo vira nota (ver `notaDoStory`), e contar "0/2200" pra ela
+      // seria medir uma coisa que não vai pra lugar nenhum.
+      const storyDoIg = a.platform === 'instagram' && isStory;
+      const limit = storyDoIg ? null : PLATFORM_CAPTION_LIMITS[a.platform];
+      if (storyDoIg && effectiveCaption.trim() && tabAccounts.some((o) => !(o.platform === 'instagram'))) {
+        out.push({ field: 'caption', problem: false, text: 'A legenda não aparece no Story do Instagram' });
+      }
       if (limit != null) {
         const over = effectiveCaption.length > limit;
         out.push({
@@ -429,7 +459,7 @@ export function PostComposer({
           // Story é a exceção: não existe Story em carrossel, mas dá pra publicar vários seguidos —
           // então em vez de barrar, o compositor divide em uma sequência (ver storySequence).
           if (spec.id === 'story') {
-            out.push({ field: 'media', problem: false, text: `Vão sair ${count} Stories, um a cada ${STORY_GAP_MINUTES}min` });
+            out.push({ field: 'media', problem: false, text: `Vão sair ${count} Stories em sequência, na ordem da fila` });
           } else {
             out.push({ field: 'media', problem: true, text: `Deixe um arquivo só — ${spec.label} não aceita carrossel` });
           }
@@ -502,7 +532,7 @@ export function PostComposer({
     // Duas contas da mesma rede geravam a mesma dica duas vezes ("Instagram: 0/2200" repetido).
     const seen = new Set<string>();
     return out.filter((h) => (seen.has(h.text) ? false : (seen.add(h.text), true)));
-  }, [tabAccounts, body, queue, formats, captionOverrides, needsFeedRatio, selectedAccounts, tiktokPrivacy]);
+  }, [tabAccounts, body, queue, formats, captionOverrides, needsFeedRatio, selectedAccounts, tiktokPrivacy, isStory]);
 
   // O preview segue a aba: 'all' mostra todas as contas, uma aba de conta mostra só ela.
   const previewItems: KeyedPreviewInput[] = useMemo(
@@ -519,9 +549,10 @@ export function PostComposer({
           // A capa é o que a rede mostra parado no feed — então é ela que o preview deve mostrar,
           // não um frame do vídeo. Só pra quem aceita imagem de capa (YouTube/Instagram).
           cover: coverFile && (a.platform === 'youtube' || a.platform === 'instagram') ? coverFile : undefined,
+          quando: scheduledLocal ? localToIso(scheduledLocal) : undefined,
         },
       })),
-    [tabAccounts, body, captionOverrides, title, queue, formats, coverFile]
+    [tabAccounts, body, captionOverrides, title, queue, formats, coverFile, scheduledLocal]
   );
 
   // Só habilita o que faz sentido no estado atual: agendar exige conta + data + nenhum problema
@@ -544,9 +575,13 @@ export function PostComposer({
   /** O Reel de teste é ajuste de rede, mas só existe quando o formato escolhido é Reel. */
   const mostrarTesteIg = isReel && selectedAccounts.some((a) => a.platform === 'instagram');
 
+  /** "Quem publica" só existe no Story: é o único formato que perde algo saindo pela API. */
+  const mostrarQuemPublicaIg = isStory && selectedAccounts.some((a) => a.platform === 'instagram');
+
   /** Alguma rede escolhida tem campo próprio? Decide se o bloco "Ajustes por rede" existe. */
   const temAjustesDeRede =
     mostrarTesteIg ||
+    mostrarQuemPublicaIg ||
     selectedAccounts.some((a) => a.platform === 'youtube' || a.platform === 'pinterest' || a.platform === 'tiktok');
 
   const hasBlockingProblem = hints.some((h) => h.problem);
@@ -570,28 +605,9 @@ export function PostComposer({
 
     setSubmitting(true);
     try {
-      const mediaIds: string[] = [];
-      // Quantos arquivos ainda precisam SUBIR (os que já têm assetId vieram de um post duplicado e
-      // não sobem de novo) — é o denominador de "arquivo 2 de 3" no botão.
-      const aEnviar = queue.filter((i) => !i.assetId && i.file).length;
-      let enviados = 0;
-      for (const item of queue) {
-        if (item.assetId) mediaIds.push(item.assetId);
-        else if (item.file) {
-          const meta = { duration_seconds: item.duration_seconds, width: item.width, height: item.height };
-          // Sem isso o botão ficava em "Agendando..." parado durante todo o upload. Num vídeo de um
-          // minuto isso é tempo suficiente pra parecer travado e a pessoa recarregar a página — o
-          // que aí sim aborta o envio. O callback já existia em uploadMedia e ninguém passava.
-          mediaIds.push(
-            (
-              await uploadMedia(item.file, meta, (fracao) =>
-                setUploadProgresso({ atual: enviados + 1, total: aEnviar, fracao })
-              )
-            ).id
-          );
-          enviados++;
-        }
-      }
+      // Sem o progresso, o botão ficava em "Agendando..." parado durante todo o upload — num vídeo
+      // de um minuto, tempo bastante pra parecer travado e a pessoa recarregar a página.
+      const mediaIds = await subirFila(queue, setUploadProgresso);
       setUploadProgresso(null);
       // A capa é um upload próprio (não entra no carrossel do post).
       let coverMediaId: string | undefined;
@@ -609,6 +625,9 @@ export function PostComposer({
         // teste escolhido antes — o servidor recusaria, e o estado fica guardado pra quando a
         // pessoa voltar pro Reel.
         instagram_trial_graduation: (isReel && igTrial) || undefined,
+        // Mesma régua do teste: só viaja com Story escolhido. Numa edição a ausência DESLIGA (o
+        // servidor reconstrói os destinos do zero), então o compositor sempre manda o que está na tela.
+        instagram_story_lembrete: (isStory && igPostaNoApp) || undefined,
         cover_media_id: coverMediaId,
         cover_timestamp_ms: Number.isFinite(coverMs) ? coverMs : undefined,
         save_as: asDraft ? 'draft' : undefined,
@@ -626,16 +645,11 @@ export function PostComposer({
         });
       } else if (storySequence) {
         // Sequência de Stories: a API da Meta publica UM arquivo por Story (não existe Story em
-        // carrossel), então cada arquivo vira um post próprio, espaçado — o intervalo é o que
-        // garante que saiam na ordem da fila, já que o poller varre em lote.
-        for (let i = 0; i < mediaIds.length; i++) {
-          await createPost({
-            ...base,
-            scheduled_for: new Date(startedAt + i * STORY_GAP_MINUTES * 60_000).toISOString(),
-            target_account_ids: storyAccountIds,
-            media_asset_ids: [mediaIds[i]],
-          });
-        }
+        // carrossel), então cada arquivo vira um post próprio, espaçado. O espaçamento dá a ordem,
+        // mas não a garante — uma falha passageira atrasa um quadro e os seguintes passariam na
+        // frente. Quem garante é o id da sequência: com ele o servidor só publica um quadro depois
+        // que o anterior saiu.
+        await criarSequenciaDeStories({ base, contas: storyAccountIds, midias: mediaIds, inicio: startedAt });
         // As demais redes não têm Story: recebem um post só, com a fila inteira.
         if (nonStoryAccountIds.length) {
           await createPost({
@@ -656,9 +670,12 @@ export function PostComposer({
       toast.success(
         editingPostId
           ? 'Post atualizado.'
-          : storySequence
-            ? `${mediaIds.length} Stories agendados, um a cada ${STORY_GAP_MINUTES}min.`
-            : asDraft
+          : isStory && igPostaNoApp && !asDraft
+            ? // Não "agendado": nada vai sair sozinho, e a pessoa precisa saber disso ao fechar o modal.
+              `${storySequence ? `${mediaIds.length} Stories marcados` : 'Story marcado'} — na hora, o sino avisa pra você postar.`
+            : storySequence
+              ? `${mediaIds.length} Stories agendados, um a cada ${STORY_GAP_MINUTES}min.`
+              : asDraft
               ? 'Rascunho salvo.'
               : 'Post agendado com sucesso.'
       );
@@ -773,7 +790,13 @@ export function PostComposer({
               quando anexar mais um é a próxima ação possível. */}
           {queue.length > 0 && (
             <p className="text-xs text-muted-foreground">
-              {queue.length > 1 ? 'Segure e arraste pra reordenar.' : '2+ arquivos viram carrossel.'}
+              {isStory && selectedAccounts.some((a) => a.platform === 'instagram')
+                ? queue.length > 1
+                  ? 'Segure e arraste pra mudar a ordem dos Stories.'
+                  : '2+ arquivos viram uma sequência de Stories.'
+                : queue.length > 1
+                  ? 'Segure e arraste pra reordenar.'
+                  : '2+ arquivos viram carrossel.'}
             </p>
           )}
           <ComposerHints hints={hints} field="media" />
@@ -856,7 +879,28 @@ export function PostComposer({
           </Tabs>
         )}
 
-        {activeAccount ? (
+        {notaDoStory ? (
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <Label htmlFor="f-nota">Nota pra você</Label>
+              <span className="rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                não é publicada
+              </span>
+            </div>
+            <Textarea
+              id="f-nota"
+              value={activeAccount ? (captionOverrides[activeAccount.id] ?? body) : body}
+              onChange={(e) =>
+                activeAccount
+                  ? setCaptionOverrides((prev) => ({ ...prev, [activeAccount.id]: e.target.value }))
+                  : setBody(e.target.value)
+              }
+              placeholder="Ex.: pôr a música tal, marcar @fulano, link da loja"
+              className="min-h-16"
+            />
+            <p className="text-xs text-muted-foreground">Story não tem legenda. A nota fica só aqui, pra lembrar o que pôr no app.</p>
+          </div>
+        ) : activeAccount ? (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <Label htmlFor="f-body-account">Legenda de {activeAccount.display_name}</Label>
@@ -985,6 +1029,32 @@ export function PostComposer({
                 </Select>
                 <p className="text-xs text-muted-foreground">
                   {(INSTAGRAM_TRIAL_GRADUATIONS.find((g) => g.id === igTrial) ?? INSTAGRAM_TRIAL_GRADUATIONS[0]).hint}
+                </p>
+              </div>
+            )}
+
+            {/* Quem publica o Story. Mesmo `Select` do "Quem vê primeiro", pela mesma razão (frases,
+                não palavras). As duas dicas são RESSALVAS, não descrições: o que a API não faz, e o
+                que o ATENTA faz no lugar — é o que decide a escolha. */}
+            {mostrarQuemPublicaIg && (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <PlatformIcon platform="instagram" className="size-3.5 shrink-0" />
+                  <Label>Quem publica o Story</Label>
+                </div>
+                <Select value={igPostaNoApp ? 'app' : 'atenta'} onValueChange={(v) => setIgPostaNoApp(v === 'app')}>
+                  <SelectTrigger className="w-full" aria-label="Quem publica o Story">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="atenta">O ATENTA, na hora marcada</SelectItem>
+                    <SelectItem value="app">Eu, no app (o ATENTA avisa)</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  {igPostaNoApp
+                    ? 'Na hora, o sino e o Painel avisam e te entregam o arquivo pra compartilhar no Instagram — aí dá pra pôr música, figurinha e link.'
+                    : 'Sai só a imagem ou o vídeo: a API não põe música, figurinha nem link.'}
                 </p>
               </div>
             )}

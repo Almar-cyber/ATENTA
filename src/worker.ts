@@ -11,7 +11,8 @@ import { mensagemAmigavel } from './lib/errors.js';
 import { fetchWithRetry } from './lib/http.js';
 import { notify } from './lib/notify.js';
 import { metricsFetchers } from './metrics/index.js';
-import { nextMetricsAt, nextCommentsAt } from './metrics/cadence.js';
+import { METRICS_NEVER, nextMetricsAt, nextCommentsAt } from './metrics/cadence.js';
+import { sincronizarFeeds } from './metrics/feedSync.js';
 import type { PostMetricsSnapshot, ComentarioColetado } from './metrics/index.js';
 import { OAUTH_STATE_COOKIE, clearStateCookie, decodeState, getCookie } from './lib/oauth-state.js';
 import { sessionUser } from './lib/identity.js';
@@ -207,6 +208,14 @@ async function runPoller(env: Env): Promise<void> {
   await stepClaimAndPublishDue(env);
   await stepRecheckProcessing(env);
   await stepSweeps(env);
+  // O que foi postado direto no app do Instagram entra na fila de medição. Antes da coleta de
+  // propósito: o post registrado agora já é medido neste mesmo tique. E num try próprio, pra uma
+  // falha aqui não levar a coleta junto.
+  try {
+    await sincronizarFeeds(env);
+  } catch (err) {
+    console.error('[feed-sync] varredura falhou:', err);
+  }
   // Coleta de métricas é estritamente secundária à publicação: qualquer erro dela (schema, rede,
   // etc.) fica contido aqui e nunca derruba as etapas de publish acima.
   try {
@@ -273,9 +282,6 @@ async function stepPurgeOldMedia(env: Env): Promise<void> {
   }
 }
 
-// Sentinela que remove um destino da fila de coleta pra sempre (rede sem coletor, sem published_at,
-// ou passado o horizonte). É uma data absurdamente futura, então nunca volta a ser `<= agora`.
-const METRICS_NEVER = '9999-12-31T00:00:00.000Z';
 const METRICS_COLLECT_BATCH = 10;
 
 // Step 4 — coleta de métricas dos posts publicados (Fase A, design-analytics.md). Aditivo e
@@ -333,7 +339,7 @@ async function stepCollectComments(env: Env): Promise<void> {
     `select pt.* from post_targets pt
      join accounts a on a.id = pt.account_id
      where pt.status = 'published' and a.status = 'active'
-       and pt.next_comments_at is not null and pt.next_comments_at <= ?
+       and (pt.next_comments_at is null or pt.next_comments_at <= ?)
      order by pt.next_comments_at asc
      limit ?`
   )
@@ -520,11 +526,21 @@ async function stepClaimAndPublishDue(env: Env): Promise<void> {
     // sp.body/sp.title entram no SELECT pra rowToPostTarget resolver a legenda e o título — o
     // adapter só lê target.caption_override/target.title, e a legenda canônica mora em sp.body.
     // next_attempt_at é o backoff de retry (migração 0004): null até o destino falhar a 1ª vez.
+    // O `not exists` tira da consulta o Story que ainda não tem a vez na sequência (ver
+    // vezNaSequencia) — da CONSULTA, e não só do laço: o lote é de CLAIM_BATCH_SIZE (5), e uma
+    // sequência de seis esperando ocuparia todas as vagas, travando a fila inteira atrás dela.
+    // O Story com `lembrete` sai pelo mesmo motivo e pra sempre: é o "eu posto no app", que quem
+    // publica é a pessoa, e quem o tira da fila é o "Já postei" (marcarPostadoNoApp em api.ts).
     `select pt.*, sp.body, sp.title from post_targets pt
      join accounts a on a.id = pt.account_id
      join scheduled_posts sp on sp.id = pt.scheduled_post_id
      where pt.status = 'queued' and sp.scheduled_for <= ? and a.status = 'active'
+       and json_extract(pt.options, '$.lembrete') is not 1
        and (pt.next_attempt_at is null or pt.next_attempt_at <= ?)
+       and not exists (
+         select 1 from post_targets ant join scheduled_posts ants on ants.id = ant.scheduled_post_id
+          where ${anteriorNaSequencia('ant', 'ants', 'pt', 'sp')}
+            and ant.status in ('draft', 'queued', 'publishing', 'processing'))
      order by sp.scheduled_for asc
      limit ?`
   )
@@ -533,8 +549,16 @@ async function stepClaimAndPublishDue(env: Env): Promise<void> {
 
   for (const row of results ?? []) {
     const target = rowToPostTarget(row);
+    const vez = await vezNaSequencia(env, target);
+    // A consulta já tira quem espera; isto cobre a corrida de o quadro anterior mudar entre ela e
+    // aqui. Fica na fila, sem claim e sem criar container, e o tique seguinte pergunta de novo.
+    if (vez === 'esperar') continue;
     const claimed = await claim(env, target.id, 'queued', 'publishing');
     if (!claimed) continue; // another run already grabbed it
+    if (typeof vez === 'object') {
+      await handleFailure(env, target, 'permanent', vez.parar);
+      continue;
+    }
 
     const account = await getAccount(env, target.account_id);
     if (!account) throw new Error(`account not found: ${target.account_id}`);
@@ -558,6 +582,82 @@ async function stepClaimAndPublishDue(env: Env): Promise<void> {
       await handlePublishError(env, target, adapter, err);
     }
   }
+}
+
+/**
+ * Condição SQL: o destino `ant` é um quadro ANTERIOR ao destino `eu` na mesma sequência de Stories
+ * (mesma conta, mesmo `options.sequencia`, horário mais cedo ou, no empate, id de post menor).
+ * `antPost`/`euPost` são os aliases dos `scheduled_posts` de cada um, onde mora o horário.
+ *
+ * Um lugar só porque dois leitores precisam concordar ao pé da letra: a consulta de claim, que tira
+ * da fila quem ainda não tem a vez, e vezNaSequencia, que decide entre esperar e parar. Divergindo,
+ * um quadro podia sumir da consulta sem nunca ser parado, ou ser parado sem ter sumido.
+ */
+function anteriorNaSequencia(ant: string, antPost: string, eu: string, euPost: string): string {
+  return `${ant}.account_id = ${eu}.account_id
+    and ${ant}.id != ${eu}.id
+    and json_type(${eu}.options, '$.sequencia') = 'text'
+    and json_extract(${ant}.options, '$.sequencia') = json_extract(${eu}.options, '$.sequencia')
+    and (${antPost}.scheduled_for < ${euPost}.scheduled_for
+         or (${antPost}.scheduled_for = ${euPost}.scheduled_for and ${antPost}.id < ${euPost}.id))`;
+}
+
+/**
+ * Se este Story pode sair agora, sem furar a ordem da sequência a que ele pertence.
+ *
+ * Uma sequência de Stories é um post por arquivo (a API publica um arquivo por Story), espaçados
+ * de 1 minuto, e o horário sozinho NÃO garantia a ordem. Uma falha passageira devolve o quadro pra
+ * fila com 15 minutos de espera enquanto os seguintes saem no horário deles (quatro quadros com
+ * falha no segundo publicavam 1, 3, 4, 2), e todo Instagram passa por `processing` — um vídeo
+ * seguido de uma foto podia perder a corrida pra ela.
+ *
+ * Por isso a vez é decidida aqui, ANTES do claim: um quadro só começa quando os anteriores da
+ * mesma sequência, na mesma conta, já saíram. Custa ~2 tiques por quadro, o que ninguém que assiste
+ * percebe (Stories aparecem em ordem na bolinha, não pelo horário), e não deixa container órfão nem
+ * quadro preso em `processing` esperando o vizinho até o prazo de 6h.
+ *
+ * - anterior publicado ou cancelado → `livre` (cancelar um quadro é tirá-lo da sequência);
+ * - anterior na fila, publicando, processando ou em rascunho → `esperar`. Rascunho também espera:
+ *   é o caso de quem manda os quadros pra fila um por um, e falhar o segundo só porque o primeiro
+ *   ainda não foi mandado seria punir a ordem dos cliques;
+ * - anterior falhou de vez ou ficou ambíguo → `parar`: este falha com o motivo, e pode ser
+ *   reativado. Publicar o resto pularia um quadro, que é sair fora de ordem do mesmo jeito.
+ *
+ * "Anterior" é pelo horário (e pelo id do post no empate), não por uma posição gravada: reordenar
+ * pela grade permuta os horários (`/api/posts/reschedule`), e uma posição gravada ficaria velha.
+ */
+async function vezNaSequencia(env: Env, target: PostTarget): Promise<'livre' | 'esperar' | { parar: string }> {
+  const sequencia = (target.options as { sequencia?: unknown }).sequencia;
+  if (typeof sequencia !== 'string' || !sequencia) return 'livre';
+
+  const { results } = await env.DB.prepare(
+    `select ant.status from post_targets ant
+       join scheduled_posts ants on ants.id = ant.scheduled_post_id
+       join post_targets eu on eu.id = ?
+       join scheduled_posts eus on eus.id = eu.scheduled_post_id
+      where ${anteriorNaSequencia('ant', 'ants', 'eu', 'eus')}
+        and ant.status in ('draft', 'queued', 'publishing', 'processing', 'failed', 'ambiguous')`
+    // Lista positiva, e não `not in ('published', 'canceled')`: assim o SQLite lê pelo índice de
+    // status só os destinos ainda em aberto, em vez de varrer o histórico publicado da conta —
+    // que, com a importação do feed, pode ter milhares de linhas, e linha lida é o que o D1 cobra.
+  )
+    .bind(target.id)
+    .all<{ status: string }>();
+  const anteriores = (results ?? []).map((r) => r.status);
+
+  if (anteriores.includes('ambiguous')) {
+    return {
+      parar:
+        'Sequência parada: não dá pra saber se o Story anterior saiu, então este não foi publicado, pra não sair fora de ordem. Confira o anterior no Instagram e reative este.',
+    };
+  }
+  if (anteriores.includes('failed')) {
+    return {
+      parar:
+        'Sequência parada: o Story anterior falhou, então este não foi publicado, pra não sair fora de ordem. Reative os dois (o anterior primeiro) pra mandar de novo.',
+    };
+  }
+  return anteriores.length ? 'esperar' : 'livre';
 }
 
 // Step 2 — recheck anything left processing. Processing rows must be actively re-queried here,
@@ -918,10 +1018,15 @@ function checkState(request: Request, url: URL): { owner: string } | Response {
 // Volta pra /app, não pra raiz. A raiz é a LANDING pública (ver o handler de fetch): mandar o
 // retorno do OAuth pra lá deixava a pessoa numa URL que, no primeiro F5, servia a página de vendas
 // em vez do painel — o app seguia funcionando até alguém recarregar, e aí "sumia".
-function connectedRedirect(url: URL, platform: string): Response {
+//
+// `extra` carrega o que o app precisa saber além de "deu certo" — hoje só o `instagram=<motivo>` da
+// Meta. A frase fica no cliente (é um redirect 302, não há corpo onde levar texto), o motivo viaja
+// na query, mesmo esquema do `reason=limite_contas`.
+function connectedRedirect(url: URL, platform: string, extra: Record<string, string> = {}): Response {
+  const query = new URLSearchParams({ connected: platform, ...extra });
   return new Response(null, {
     status: 302,
-    headers: { Location: `${url.origin}/app?connected=${encodeURIComponent(platform)}`, 'Set-Cookie': clearStateCookie() },
+    headers: { Location: `${url.origin}/app?${query.toString()}`, 'Set-Cookie': clearStateCookie() },
   });
 }
 
@@ -1039,6 +1144,8 @@ async function handleMetaCallback(code: string, request: Request, url: URL, env:
   // não vem. Foi exatamente o que aconteceu com instagram_manage_insights.
   const metaScope = await fetchMetaGrantedScope(longLived.access_token, env);
 
+  let instagramsConectados = 0;
+  let buscaDoInstagramFalhou = false;
   for (const page of pagesJson.data) {
     const { ciphertext, iv } = await encryptJSON({ access_token: page.access_token }, env.TOKEN_ENCRYPTION_KEY);
     await upsertAccount(env, 'facebook', page.name, page.id, ciphertext, iv, ts, {}, null, checked.owner, metaScope);
@@ -1046,14 +1153,47 @@ async function handleMetaCallback(code: string, request: Request, url: URL, env:
     const igRes = await fetchWithRetry(
       `https://graph.facebook.com/${GRAPH_VERSION}/${page.id}?fields=instagram_business_account{username}&access_token=${encodeURIComponent(page.access_token)}`
     );
-    const igJson = igRes.ok ? ((await igRes.json()) as { instagram_business_account?: { id: string; username?: string } }) : {};
+    if (!igRes.ok) {
+      // Antes isto virava `{}` calado, indistinguível de "a Página não tem Instagram". Fica no log
+      // (o corpo da Meta diz QUAL permissão faltou) e vira motivo no retorno.
+      buscaDoInstagramFalhou = true;
+      console.error(`[oauth/meta] Instagram da Página ${page.id} não veio: ${igRes.status} ${await igRes.text()}`);
+      continue;
+    }
+    const igJson = (await igRes.json()) as { instagram_business_account?: { id: string; username?: string } };
     const ig = igJson.instagram_business_account;
     if (ig?.id) {
       await upsertAccount(env, 'instagram', ig.username || page.name, ig.id, ciphertext, iv, ts, {}, null, checked.owner, metaScope);
+      instagramsConectados++;
     }
   }
 
+  // A Página conecta sozinha, o Instagram não: ele só existe pra nós se for conta profissional,
+  // vinculada à Página, e liberada na tela do Facebook. Faltando qualquer um dos três, o fluxo
+  // terminava em "Conta conectada com sucesso!" com o Instagram ausente da tela, sem uma palavra
+  // sobre o porquê — quem foi conectar o Instagram via só que "nada aparece". O motivo vai junto
+  // pro app explicar o que conferir.
+  if (instagramsConectados === 0) {
+    return connectedRedirect(url, 'meta', { instagram: motivoSemInstagram(metaScope, buscaDoInstagramFalhou) });
+  }
+
   return connectedRedirect(url, 'meta');
+}
+
+/**
+ * Por que nenhuma conta do Instagram veio no consentimento da Meta.
+ *
+ * - `sem_permissao`: o `instagram_basic` não está entre os escopos concedidos — a pessoa desligou o
+ *   Instagram em "Editar acesso" na tela do Facebook. Só afirma isso com o escopo EM MÃOS: escopo
+ *   ilegível (null) não prova ausência nenhuma.
+ * - `erro`: a Meta recusou a busca do Instagram de alguma Página (detalhe no log).
+ * - `sem_vinculo`: a busca respondeu, e nenhuma Página tem Instagram profissional ligado a ela
+ *   (ou ele não foi marcado na tela de consentimento — do nosso lado os dois são indistinguíveis).
+ */
+function motivoSemInstagram(scope: string | null, buscaFalhou: boolean): 'sem_permissao' | 'erro' | 'sem_vinculo' {
+  if (scope !== null && !scope.split(',').includes('instagram_basic')) return 'sem_permissao';
+  if (buscaFalhou) return 'erro';
+  return 'sem_vinculo';
 }
 
 // Chaveia por (platform, external_account_id) — várias contas por rede convivem, mas reconectar a

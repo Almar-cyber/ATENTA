@@ -212,12 +212,16 @@ function PendenciaCard({ p, i, onIr }: { p: Pendencia; i: number; onIr: () => vo
       transition={{ duration: 0.15, delay: Math.min(i * 0.03, 0.3) }}
       onClick={onIr}
       className={`${CARD_BASE} flex h-full flex-col items-start gap-3 p-4 text-left ${
-        p.grave ? 'border-destructive/40 bg-destructive/10' : 'border-brand bg-card'
+        p.grave ? 'border-destructive/40 bg-destructive/10' : p.chama ? 'border-brand bg-primary' : 'border-brand bg-card'
       }`}
     >
       <span
         className={`grid size-9 shrink-0 place-items-center rounded-full ${
-          p.grave ? 'bg-destructive/15 text-destructive' : 'bg-primary text-primary-foreground'
+          p.grave
+            ? 'bg-destructive/15 text-destructive'
+            : p.chama
+              ? 'border-2 border-brand bg-card text-foreground'
+              : 'bg-primary text-primary-foreground'
         }`}
       >
         {p.icone}
@@ -225,7 +229,9 @@ function PendenciaCard({ p, i, onIr }: { p: Pendencia; i: number; onIr: () => vo
       <span className="mt-auto block w-full leading-none">
         <span className="block text-4xl font-bold tabular-nums">{p.quantidade}</span>
         <span className="mt-1.5 block text-sm font-semibold leading-tight">{p.titulo}</span>
-        <span className="mt-1.5 flex items-center gap-1 text-xs leading-tight text-muted-foreground">
+        <span
+          className={`mt-1.5 flex items-center gap-1 text-xs leading-tight ${p.chama ? 'text-foreground' : 'text-muted-foreground'}`}
+        >
           {p.detalhe}
           <ChevronRight className="size-3 shrink-0" />
         </span>
@@ -277,6 +283,7 @@ function ProximoCard({ p, i, onAbrir }: { p: ProximoPost; i: number; onAbrir: ()
           <PlatformIcon platform={p.platform} className="size-3.5 shrink-0" />
           <span className="truncate">{p.account_name}</span>
           {formato && <span className="shrink-0">· {formato}</span>}
+          {p.voce_posta && <span className="shrink-0">· você posta</span>}
         </span>
       </span>
     </motion.button>

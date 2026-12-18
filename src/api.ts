@@ -2,6 +2,7 @@ import { adapters } from './adapters/index.js';
 import { metricsReady, missingMetricsScopes } from './lib/scopes.js';
 import { probeInstagramHistory, probeYoutubeHistory } from './metrics/probe.js';
 import { importInstagram, importYoutube } from './metrics/backfill.js';
+import { METRICS_NEVER } from './metrics/cadence.js';
 import { nowIso, rowToAccount, rowToMediaAsset } from './lib/db.js';
 import { getAccountTokens } from './lib/tokens.js';
 import { fetchWithRetry } from './lib/http.js';
@@ -82,8 +83,16 @@ async function postsNoMes(owner: string, env: Env): Promise<number> {
   const row = await env.DB.prepare(
     // O corte é o primeiro dia do mês em UTC, o mesmo fuso em que `created_at` é gravado. Usar o
     // fuso local do Worker faria a virada do mês acontecer em hora diferente da que a pessoa vê.
-    `select count(*) as total from scheduled_posts
-      where owner_id = ? and created_at >= strftime('%Y-%m-01T00:00:00.000Z', 'now')`
+    //
+    // Post IMPORTADO da rede não conta: ele não foi agendado aqui, só registrado pra ser medido — e
+    // a importação traz até centenas de uma vez (e a varredura automática traz o que a pessoa posta
+    // direto no app). Contá-los travaria o agendamento de quem só quis ver os próprios números.
+    `select count(*) as total from scheduled_posts sp
+      where sp.owner_id = ? and sp.created_at >= strftime('%Y-%m-01T00:00:00.000Z', 'now')
+        and not exists (
+          select 1 from post_targets pt
+           where pt.scheduled_post_id = sp.id and json_extract(pt.options, '$.imported') = 1
+        )`
   )
     .bind(owner)
     .first<{ total: number }>();
@@ -250,6 +259,10 @@ export async function handleApiRequest(request: Request, url: URL, env: Env, own
   const reactivateMatch = /^\/api\/post-targets\/([^/]+)\/reactivate$/.exec(pathname);
   if (reactivateMatch && method === 'POST') return reactivateTarget(reactivateMatch[1], owner, env);
 
+  // Story que você postou no app (o "eu posto no app" do compositor): sai da fila como publicado.
+  const posteiMatch = /^\/api\/post-targets\/([^/]+)\/postei$/.exec(pathname);
+  if (posteiMatch && method === 'POST') return marcarPostadoNoApp(posteiMatch[1], owner, env);
+
   const deleteTargetMatch = /^\/api\/post-targets\/([^/]+)$/.exec(pathname);
   if (deleteTargetMatch && method === 'DELETE') return deleteTarget(deleteTargetMatch[1], owner, env);
 
@@ -380,11 +393,26 @@ async function startConnect(platform: string, url: URL, owner: string, env: Env)
   // O teto é checado ANTES de mandar pro consentimento, não no callback: autorizar na plataforma e
   // só então ouvir "não deu" seria fazer a pessoa entregar acesso à conta dela à toa, e ainda
   // deixaria o app autorizado lá sem nada aqui.
+  //
+  // RECONECTAR NÃO É CONTA NOVA. Quem já tem conta da rede que está conectando passa: é
+  // reautenticação (o LinkedIn vence a cada 60 dias e não tem renovação automática) ou a segunda
+  // tentativa de uma conexão que veio pela metade — na Meta, a Página entra mesmo quando o
+  // Instagram não vem, e era ela que ocupava a única vaga e barrava a tentativa de buscá-lo. Sem
+  // esta exceção, a conta grátis ficava sem saída nos dois casos.
+  //
+  // E conta desativada não ocupa vaga: ela fica só pra guardar o histórico do que já saiu, sem
+  // token, e não publica mais nada.
   if (await limitesValem(owner, env)) {
-    const row = await env.DB.prepare(`select count(*) as total from accounts where owner_id = ?`)
-      .bind(owner)
-      .first<{ total: number }>();
-    if ((row?.total ?? 0) >= FREE_LIMITS.connections) {
+    const redes = platform === 'meta' ? ['facebook', 'instagram'] : [platform];
+    const row = await env.DB.prepare(
+      `select count(*) as total,
+              sum(case when platform in (${redes.map(() => '?').join(',')}) then 1 else 0 end) as da_rede
+         from accounts where owner_id = ? and status != 'disabled'`
+    )
+      .bind(...redes, owner)
+      .first<{ total: number; da_rede: number | null }>();
+    const reconectando = (row?.da_rede ?? 0) > 0;
+    if (!reconectando && (row?.total ?? 0) >= FREE_LIMITS.connections) {
       return Response.redirect(`${url.origin}/app?connect_error=${platform}&reason=limite_contas`, 302);
     }
   }
@@ -596,6 +624,13 @@ interface CreatePostBody {
   /** 'MANUAL' | 'SS_PERFORMANCE' — publica o Reel como TESTE (só pra quem não segue a conta).
    *  Ausente = Reel comum. Quem recusa combinação inválida é o validate() do adapter. */
   instagram_trial_graduation?: string;
+  /** Id da sequência de Stories a que este post pertence. O compositor cria UM post por arquivo
+   *  (a API publica um arquivo por Story) e manda o mesmo id em todos; é por ele que o poller sabe
+   *  que um quadro tem que esperar o anterior sair (vezNaSequencia em worker.ts). Só vale pra
+   *  Story do Instagram — em qualquer outro formato é ignorado. */
+  instagram_story_sequence?: string;
+  /** Story do Instagram que VOCÊ posta no app, em vez do poller. Ver LEMBRETE em options. */
+  instagram_story_lembrete?: boolean;
   cover_media_id?: string;
   cover_timestamp_ms?: number;
   save_as?: string;
@@ -634,6 +669,8 @@ interface UpdatePostBody {
   /** 'MANUAL' | 'SS_PERFORMANCE' — publica o Reel como TESTE (só pra quem não segue a conta).
    *  Ausente = Reel comum. Quem recusa combinação inválida é o validate() do adapter. */
   instagram_trial_graduation?: string;
+  /** Mesmo campo do createPost. O compositor reenvia a escolha a cada edição: ausente = desliga. */
+  instagram_story_lembrete?: boolean;
   cover_media_id?: string;
   cover_timestamp_ms?: number;
   target_caption_overrides?: Record<string, string>;
@@ -672,6 +709,8 @@ interface ValidateAccountsAndMediaParams {
   instagramAsStory?: boolean;
   instagramFormat?: string;
   instagramTrialGraduation?: string;
+  instagramStorySequence?: string;
+  instagramStoryLembrete?: boolean;
   coverMediaId?: string;
   coverTimestampMs?: number;
   // Legenda canônica e título do post + overrides por conta, pra que o validate() de cada adapter
@@ -811,6 +850,13 @@ async function validateAccountsAndMedia(env: Env, owner: string, params: Validat
     }
 
     const options: Record<string, unknown> = { ...(params.options ?? {}) };
+    // A sequência só entra pelo campo próprio, validado e restrito a Story — nunca pelo `options`
+    // cru: é ela que decide quando o poller segura um post, e um valor torto aqui seria um post
+    // parado por um vizinho que não existe.
+    delete options.sequencia;
+    // Mesma regra pro lembrete: é ele que tira o post da fila do poller, então só entra pelo campo
+    // próprio e só em Story do Instagram.
+    delete options.lembrete;
     if (platform === 'youtube' && params.youtubePrivacyStatus) {
       options.privacyStatus = params.youtubePrivacyStatus;
     }
@@ -827,6 +873,16 @@ async function validateAccountsAndMedia(env: Env, owner: string, params: Validat
       if (format) {
         options.format = format;
         if (format === 'story') options.as_story = true;
+      }
+      if (format === 'story' && params.instagramStorySequence) {
+        options.sequencia = params.instagramStorySequence;
+      }
+      // "Eu posto no app": o poller nunca publica este destino. Na hora marcada ele vira pendência
+      // no sino e no Painel, e quem tira da fila é você, com "Já postei" (marcarPostadoNoApp). Existe
+      // porque a API não põe música, figurinha nem link num Story, e o app põe. Só Story: Post e
+      // Reel não perdem nada saindo pela API.
+      if (format === 'story' && params.instagramStoryLembrete === true) {
+        options.lembrete = true;
       }
       // Reel de teste: sai só pra quem não segue, e gradua depois. Gravado como veio, SEM conferir
       // aqui se combina com o formato — quem recusa é o validate() do adapter, que é a autoridade
@@ -933,6 +989,9 @@ async function insertTargets(
   }
 }
 
+/** Id de sequência de Stories: o compositor manda um `crypto.randomUUID()`. */
+const SEQUENCIA_VALIDA = /^[A-Za-z0-9_-]{8,64}$/;
+
 async function createPost(request: Request, owner: string, env: Env): Promise<Response> {
   let payload: CreatePostBody;
   try {
@@ -952,6 +1011,9 @@ async function createPost(request: Request, owner: string, env: Env): Promise<Re
   }
   if (!payload.scheduled_for || Number.isNaN(Date.parse(payload.scheduled_for))) {
     return jsonResponse({ error: 'scheduled_for inválido' }, 400);
+  }
+  if (payload.instagram_story_sequence !== undefined && !SEQUENCIA_VALIDA.test(String(payload.instagram_story_sequence))) {
+    return jsonResponse({ error: 'instagram_story_sequence inválido' }, 400);
   }
 
   // Teto mensal. Vale pro RASCUNHO também: ele ocupa a mesma linha em `scheduled_posts` e vira post
@@ -992,6 +1054,8 @@ async function createPost(request: Request, owner: string, env: Env): Promise<Re
     // feed sem motivo, e Story com VÍDEO publicava como Reel em silêncio, sem erro nenhum.
     instagramFormat: payload.instagram_format,
     instagramTrialGraduation: payload.instagram_trial_graduation,
+    instagramStorySequence: payload.instagram_story_sequence,
+    instagramStoryLembrete: payload.instagram_story_lembrete,
     coverMediaId: payload.cover_media_id,
     coverTimestampMs: payload.cover_timestamp_ms,
     body: payload.body,
@@ -1052,9 +1116,9 @@ async function updatePost(id: string, request: Request, owner: string, env: Env)
   // Guard applies to every PATCH, not just the full-replace branch below: the moment any target
   // moves past 'queued' (publishing/processing/published/failed/canceled/ambiguous) the whole post
   // locks. No partial/per-target editing — real complexity for near-zero benefit in a solo-user app.
-  const { results: targetRows } = await env.DB.prepare(`select account_id, status from post_targets where scheduled_post_id = ?`)
+  const { results: targetRows } = await env.DB.prepare(`select account_id, status, options from post_targets where scheduled_post_id = ?`)
     .bind(id)
-    .all<{ account_id: string; status: string }>();
+    .all<{ account_id: string; status: string; options: string }>();
   const existingTargets = targetRows ?? [];
 
   // Editável enquanto nada foi publicado de fato. Cancelado e falhou entram aqui de propósito: é
@@ -1088,6 +1152,7 @@ async function updatePost(id: string, request: Request, owner: string, env: Env)
       instagramAsStory: payload.instagram_as_story,
       instagramFormat: payload.instagram_format,
       instagramTrialGraduation: payload.instagram_trial_graduation,
+      instagramStoryLembrete: payload.instagram_story_lembrete,
       coverMediaId: payload.cover_media_id,
       coverTimestampMs: payload.cover_timestamp_ms,
       body: payload.body,
@@ -1098,6 +1163,17 @@ async function updatePost(id: string, request: Request, owner: string, env: Env)
       getTargetStatus: (accountId) => oldStatusMap.get(accountId) ?? 'queued',
     });
     if (!result.ok) return result.response;
+
+    // Editar um quadro de uma sequência de Stories não pode tirá-lo dela: os destinos são
+    // reconstruídos do zero logo abaixo, e o compositor não reenvia a sequência numa edição. Sem
+    // isto, corrigir um quadro o soltava da ordem, e ele podia sair antes dos anteriores. Só
+    // continua na sequência quem continua sendo Story — trocou pra Post, saiu dela de verdade.
+    for (const t of result.targets) {
+      if (t.options.format !== 'story') continue;
+      const antigo = existingTargets.find((o) => o.account_id === t.account.id);
+      const sequencia = antigo ? (JSON.parse(antigo.options || '{}') as { sequencia?: unknown }).sequencia : undefined;
+      if (typeof sequencia === 'string') t.options.sequencia = sequencia;
+    }
 
     // Cascades to post_target_media (ON DELETE CASCADE — migrations/0001_init.sql), so the fresh
     // insert below starts from a clean slate instead of trying to diff old vs new media rows.
@@ -1289,6 +1365,32 @@ export interface FeedItem {
   caption: string | null;
   published_at: string | null;
   is_video: boolean;
+  /**
+   * É Reel no perfil — o que decide a aba Reels do Planejar. Vem de `media_product_type`, e não de
+   * `is_video`: desde 2022 todo vídeo novo de feed sai como Reel, mas isso não vale pro que veio
+   * antes, e só a Meta sabe em qual superfície cada mídia mora.
+   */
+  is_reel: boolean;
+  /** Carrossel, pro ícone de canto que o app põe na grade. */
+  is_carousel: boolean;
+}
+
+/**
+ * O cabeçalho do perfil do Instagram: foto, nome, bio e os três números. É o que faz a tela
+ * Planejar parecer o perfil de verdade em vez de um quadriculado solto.
+ *
+ * Todos os campos vêm do nó do usuário do Instagram no escopo `instagram_basic`, que já pedimos —
+ * o coletor de métrica lê `followers_count` do MESMO nó (src/metrics/instagram.ts). Nada de
+ * permissão nova, nada que mexa no App Review.
+ */
+export interface FeedProfile {
+  username: string | null;
+  name: string | null;
+  biography: string | null;
+  profile_picture_url: string | null;
+  followers_count: number | null;
+  follows_count: number | null;
+  media_count: number | null;
 }
 
 // Busca os posts já publicados na conta, pra o planejador de grade mostrar o feed real ao lado do
@@ -1301,13 +1403,19 @@ async function getAccountFeed(accountId: string, owner: string, env: Env): Promi
   if (!row) return jsonResponse({ error: 'conta não encontrada' }, 404);
   const account = rowToAccount(row);
 
+  // O perfil corre em paralelo e NUNCA lança: é enfeite do cabeçalho, e um 4xx nele não pode
+  // apagar a grade. O contrário também vale — o feed falhar não esconde a foto e os números.
+  const profile = account.platform === 'instagram' ? fetchInstagramProfile(account, env) : Promise.resolve(null);
   try {
-    if (account.platform === 'instagram') return jsonResponse({ items: await fetchInstagramFeed(account, env) });
+    if (account.platform === 'instagram') {
+      const items = await fetchInstagramFeed(account, env);
+      return jsonResponse({ items, profile: await profile });
+    }
     if (account.platform === 'youtube') return jsonResponse({ items: await fetchYoutubeFeed(account, env) });
     return jsonResponse({ items: [], unsupported: true });
   } catch (err) {
     // Feed é um extra: se a plataforma recusar, o grid segue mostrando os agendados.
-    return jsonResponse({ items: [], error: err instanceof Error ? err.message : String(err) }, 200);
+    return jsonResponse({ items: [], profile: await profile, error: err instanceof Error ? err.message : String(err) }, 200);
   }
 }
 
@@ -1355,7 +1463,9 @@ async function fetchInstagramFeed(account: Account, env: Env): Promise<FeedItem[
   if (!tokens?.access_token || !account.external_account_id) return [];
   const url =
     `https://graph.facebook.com/v21.0/${account.external_account_id}/media` +
-    `?fields=id,media_type,media_url,thumbnail_url,permalink,timestamp,caption&limit=24` +
+    // `media_product_type` (FEED, REELS, STORY, AD) só existe no login pelo Facebook — que é o
+    // nosso — e está no mesmo `instagram_basic` dos outros campos.
+    `?fields=id,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,caption&limit=24` +
     `&access_token=${encodeURIComponent(tokens.access_token)}`;
   const res = await fetchWithRetry(url);
   if (!res.ok) throw new Error(`instagram feed: ${res.status} ${await res.text()}`);
@@ -1363,6 +1473,7 @@ async function fetchInstagramFeed(account: Account, env: Env): Promise<FeedItem[
     data?: Array<{
       id: string;
       media_type?: string;
+      media_product_type?: string;
       media_url?: string;
       thumbnail_url?: string;
       permalink?: string;
@@ -1378,7 +1489,36 @@ async function fetchInstagramFeed(account: Account, env: Env): Promise<FeedItem[
     caption: m.caption ?? null,
     published_at: m.timestamp ?? null,
     is_video: m.media_type === 'VIDEO',
+    is_reel: m.media_product_type === 'REELS',
+    is_carousel: m.media_type === 'CAROUSEL_ALBUM',
   }));
+}
+
+async function fetchInstagramProfile(account: Account, env: Env): Promise<FeedProfile | null> {
+  try {
+    const tokens = await getAccountTokens<{ access_token: string }>(env.DB, account.id, env.TOKEN_ENCRYPTION_KEY);
+    if (!tokens?.access_token || !account.external_account_id) return null;
+    const url =
+      `https://graph.facebook.com/v21.0/${account.external_account_id}` +
+      `?fields=username,name,biography,profile_picture_url,followers_count,follows_count,media_count` +
+      `&access_token=${encodeURIComponent(tokens.access_token)}`;
+    const res = await fetchWithRetry(url);
+    if (!res.ok) return null;
+    const j = (await res.json()) as Partial<Record<keyof FeedProfile, unknown>>;
+    const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+    const numero = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    return {
+      username: texto(j.username),
+      name: texto(j.name),
+      biography: texto(j.biography),
+      profile_picture_url: texto(j.profile_picture_url),
+      followers_count: numero(j.followers_count),
+      follows_count: numero(j.follows_count),
+      media_count: numero(j.media_count),
+    };
+  } catch {
+    return null;
+  }
 }
 
 async function fetchYoutubeFeed(account: Account, env: Env): Promise<FeedItem[]> {
@@ -1423,6 +1563,9 @@ async function fetchYoutubeFeed(account: Account, env: Env): Promise<FeedItem[]>
       caption: sn.title ?? null,
       published_at: sn.publishedAt ?? null,
       is_video: true,
+      // A playlist de uploads não separa Short de vídeo, e a grade do YouTube não tem aba de Reels.
+      is_reel: false,
+      is_carousel: false,
     };
   });
 }
@@ -1661,7 +1804,7 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
   const inicioJanelaTeste = new Date(agora.getTime() - TESTE_DECISAO_FECHA_MS).toISOString();
   const fimJanelaTeste = new Date(agora.getTime() - TESTE_DECISAO_ABRE_MS).toISOString();
 
-  const [contagens, proximos, testes] = await Promise.all([
+  const [contagens, proximos, testes, lembretes] = await Promise.all([
     env.DB.prepare(
       `select pt.status as status,
               count(*) as total,
@@ -1670,7 +1813,11 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
               -- invisível do app hoje, e a razão principal deste painel existir.
               sum(case when pt.status = 'draft' and sp.scheduled_for < ? then 1 else 0 end) as vencidos,
               -- Na fila e já passou da folga: a varredura devia ter pegado e não pegou.
-              sum(case when pt.status = 'queued' and sp.scheduled_for < ? then 1 else 0 end) as atrasados,
+              -- O Story que VOCÊ posta no app fica na fila de propósito até o "Já postei", e o poller
+              -- nunca o pega: contá-lo aqui seria acusar a varredura de um atraso que é seu. Ele tem
+              -- contagem própria (stories_para_postar), mais abaixo.
+              sum(case when pt.status = 'queued' and sp.scheduled_for < ?
+                        and json_extract(pt.options, '$.lembrete') is not 1 then 1 else 0 end) as atrasados,
               -- JÁ TENTOU E FALHOU, mas voltou pra fila pro retry. Conta separado porque é o estado
               -- mais enganoso do app: na lista ele é idêntico a um post que só está esperando a
               -- hora, e a mensagem de erro fica escondida no modal de detalhe. Sem isto, a falha só
@@ -1724,6 +1871,22 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
     )
       .bind(owner, fimJanelaTeste, inicioJanelaTeste)
       .all<{ post_id: string; target_id: string }>(),
+
+    // Stories do "eu posto no app" cuja hora chegou. Sem folga nenhuma, ao contrário de
+    // "atrasados": aqui ninguém mais vai agir, o aviso É o que acontece na hora marcada.
+    // O mais cedo primeiro, que numa sequência é o primeiro quadro — é nele que a pendência abre.
+    env.DB.prepare(
+      `select sp.id as post_id, pt.id as target_id
+         from post_targets pt
+         join scheduled_posts sp on sp.id = pt.scheduled_post_id
+        where sp.owner_id = ?
+          and pt.status = 'queued'
+          and json_extract(pt.options, '$.lembrete') = 1
+          and sp.scheduled_for <= ?
+        order by sp.scheduled_for asc, sp.id asc`
+    )
+      .bind(owner, agoraIso)
+      .all<{ post_id: string; target_id: string }>(),
   ]);
 
   const porStatus: Record<string, number> = {};
@@ -1744,10 +1907,18 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
   );
 
   const linhasTestes = testes.results ?? [];
+  const linhasLembretes = lembretes.results ?? [];
 
   return jsonResponse({
     por_status: porStatus,
-    atencao: { rascunhos_vencidos: vencidos, atrasados, retentando, testes_para_decidir: linhasTestes.length },
+    atencao: {
+      rascunhos_vencidos: vencidos,
+      atrasados,
+      retentando,
+      testes_para_decidir: linhasTestes.length,
+      stories_para_postar: linhasLembretes.length,
+    },
+    story_a_postar: linhasLembretes[0] ?? null,
     // O mais antigo, pra pendência abrir NUM post em vez de numa lista filtrada: "published" como
     // filtro da Agenda devolveria tudo que já saiu, e o teste sumiria no meio.
     teste_a_decidir: linhasTestes[0] ?? null,
@@ -1761,6 +1932,9 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
       // No YouTube o conteúdo é o título e o corpo vem vazio — mesma queda que o listMetrics faz.
       titulo: r.caption_override?.trim() || r.body?.trim() || r.title || null,
       formato: (JSON.parse(r.options || '{}') as { format?: string }).format ?? null,
+      // Story do "eu posto no app": o card diz que quem publica é você, senão o Painel prometeria
+      // uma saída automática que não vai acontecer.
+      voce_posta: (JSON.parse(r.options || '{}') as { lembrete?: unknown }).lembrete === true,
       // Só a primeira mídia: é a capa do carrossel, que é o que a miniatura precisa mostrar.
       media: midiaPorDestino.get(r.target_id)?.[0] ?? null,
     })),
@@ -2326,6 +2500,37 @@ async function deleteTarget(targetId: string, owner: string, env: Env): Promise<
   }
 
   return jsonResponse({ ok: true, post_deleted: postDeleted });
+}
+
+/**
+ * "Já postei": o Story que você ia postar no app saiu. Vira `published` sem `external_post_id` —
+ * não há como saber o id do que foi postado fora daqui, e inventar um seria pior que não ter.
+ *
+ * As duas cadências de coleta já nascem em NUNCA: sem id não há o que medir nem que comentário ler,
+ * e nulo ali significa "devido agora" (design.md §3) — a linha voltaria pra coleta a cada volta só
+ * pra descobrir de novo que não tem id.
+ *
+ * Só vale pro destino marcado como lembrete. Num destino comum, "já postei" seria a pessoa dizer
+ * que publicou à mão o que o poller também vai publicar, e o resultado é o post duas vezes.
+ */
+async function marcarPostadoNoApp(targetId: string, owner: string, env: Env): Promise<Response> {
+  const agora = nowIso();
+  const { results } = await env.DB.prepare(
+    `update post_targets
+        set status = 'published', published_at = ?, last_error = null, updated_at = ?,
+            next_metrics_at = ?, next_comments_at = ?
+      where id = ? and status in ('draft', 'queued')
+        and json_extract(options, '$.lembrete') = 1
+        and scheduled_post_id in (select id from scheduled_posts where owner_id = ?)
+      returning id`
+  )
+    .bind(agora, agora, METRICS_NEVER, METRICS_NEVER, targetId, owner)
+    .all<{ id: string }>();
+
+  if ((results?.length ?? 0) === 0) {
+    return jsonResponse({ error: 'só dá pra marcar como postado um Story que você ia postar no app e que ainda não saiu' }, 409);
+  }
+  return jsonResponse({ ok: true });
 }
 
 async function queueTarget(targetId: string, owner: string, env: Env): Promise<Response> {

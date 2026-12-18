@@ -269,6 +269,14 @@ describe('publicação: o container leva trial_params', () => {
     expect(body.get('media_type')).toBe('REELS');
     expect(body.has('trial_params')).toBe(false);
   });
+
+  it('Story não manda a legenda: no Story ela é uma nota pra quem agenda, não texto pra Meta', async () => {
+    const story = await corpoDoContainer({ format: 'story' });
+    expect(story.get('media_type')).toBe('STORIES');
+    expect(story.has('caption')).toBe(false);
+    // O Reel, com o mesmo destino, segue levando a legenda.
+    expect((await corpoDoContainer({ format: 'reel' })).get('caption')).toBe('legenda');
+  });
 });
 
 // O PERMALINK do Instagram, guardado ao publicar.

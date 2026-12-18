@@ -6,6 +6,14 @@
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
+/**
+ * Sentinela que tira um destino da fila de coleta (métrica E comentário) pra sempre: rede sem
+ * coletor, sem published_at, passado o horizonte, ou Story postado no app, que não tem id na rede.
+ * É uma data absurdamente futura, então nunca volta a ser `<= agora`. Nulo NÃO serve pra isso: nas
+ * duas cadências nulo é "devido agora".
+ */
+export const METRICS_NEVER = '9999-12-31T00:00:00.000Z';
+
 // Depois disso a métrica está praticamente congelada — para de coletar (next_metrics_at = null).
 export const COLLECT_HORIZON_MS = 60 * DAY;
 

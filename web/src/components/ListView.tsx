@@ -2,7 +2,7 @@ import { Fragment, useMemo } from 'react';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import type { Post, Target } from '@/lib/types';
-import { PLATFORM_LABELS, STATUS_META } from '@/lib/platforms';
+import { PLATFORM_LABELS, statusMetaDe } from '@/lib/platforms';
 import { fmtDateTime, fmtDayHeader, dayKey } from '@/lib/format';
 import { cancelTarget, deleteTarget, queueTarget, reactivateTarget } from '@/lib/api';
 import { Plus } from 'lucide-react';
@@ -126,8 +126,8 @@ export function ListView({ posts, onOpen }: { posts: Post[]; onOpen: (s: DialogS
                 Tentando de novo
               </Badge>
             ) : (
-              <Badge className={`${STATUS_META[target.status].className} shrink-0`} variant="secondary">
-                {STATUS_META[target.status].label}
+              <Badge className={`${statusMetaDe(target).className} shrink-0`} variant="secondary">
+                {statusMetaDe(target).label}
               </Badge>
             )}
             {/* Ações são terciárias: no desktop ficam discretas e só ganham cor no hover da linha;

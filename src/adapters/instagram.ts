@@ -194,7 +194,11 @@ export const instagramAdapter: PlatformAdapter = {
       );
     } else {
       const asset = media[0];
-      const body = new URLSearchParams({ access_token: tokens.access_token, caption });
+      // Story não exibe legenda, e o que o compositor guarda no lugar dela é uma NOTA PRA VOCÊ (a
+      // música, o @, o link a pôr no app). Nota privada não viaja pra terceiro — mesmo que a Meta a
+      // ignorasse, mandá-la seria entregar à rede um texto que a pessoa escreveu pra si.
+      const body = new URLSearchParams({ access_token: tokens.access_token });
+      if (format !== 'story') body.set('caption', caption);
 
       // Same container+publish flow for feed posts, Reels, and Stories — only media_type differs.
       // Meta doesn't support interactive Story elements (stickers, links, music) via the API

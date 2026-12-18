@@ -105,3 +105,58 @@ export function onConnectRequest(fn: ConnectListener): () => void {
 export function requestConnections(): void {
   connectListeners.forEach((fn) => fn());
 }
+
+// ---------------------------------------------------------------------------
+// "Criar a partir do perfil"
+//
+// Tocar na foto do perfil, no Planejar, abre o criar do app do Instagram: Post, Reel ou Story. Aqui
+// isso vira o compositor já com a conta daquele perfil marcada e o formato escolhido — as duas
+// decisões que a pessoa acabou de tomar ao tocar ali, e que seria descortês fazê-la tomar de novo.
+// ---------------------------------------------------------------------------
+
+export interface ComposePayload {
+  accountId: string;
+  /** Formato do Instagram (`PLATFORM_FORMATS.instagram`). */
+  format: 'post' | 'reel' | 'story';
+}
+
+type ComposeListener = (p: ComposePayload) => void;
+const composeListeners = new Set<ComposeListener>();
+
+export function onCompose(fn: ComposeListener): () => void {
+  composeListeners.add(fn);
+  return () => composeListeners.delete(fn);
+}
+
+export function requestCompose(payload: ComposePayload): void {
+  composeListeners.forEach((fn) => fn(payload));
+}
+
+// ---------------------------------------------------------------------------
+// "Story primeiro"
+//
+// Tocar em Story abre a GALERIA no mesmo toque, como no app do Instagram — e não um formulário que
+// pede conta, formato e só então o arquivo. O editor de Story (StoryComposer) fica sempre montado
+// e, ao ouvir este pedido, clica no seu <input type=file> NA HORA.
+//
+// Por isso `requestStory` tem que ser chamado direto do handler do toque, nunca depois de um
+// `await`: o navegador só abre o seletor de arquivos dentro do gesto que o pediu (no iPhone, de
+// forma estrita), e um pedido que chega fora dele é ignorado sem erro nenhum.
+// ---------------------------------------------------------------------------
+
+export interface StoryPayload {
+  /** A conta do perfil de onde se tocou. Ausente (o "+" do cabeçalho), vale a primeira ativa. */
+  accountId?: string;
+}
+
+type StoryListener = (p: StoryPayload) => void;
+const storyListeners = new Set<StoryListener>();
+
+export function onStory(fn: StoryListener): () => void {
+  storyListeners.add(fn);
+  return () => storyListeners.delete(fn);
+}
+
+export function requestStory(payload: StoryPayload = {}): void {
+  storyListeners.forEach((fn) => fn(payload));
+}

@@ -11,11 +11,11 @@ recursos abaixo (D1, R2) continuam com o nome antigo de propósito: renomear um 
 exigiria recriar o recurso, e `social-scheduler`/`social-scheduler-media` são só identificadores
 internos, não aparecem pra ninguém.
 
-Existe um segundo Worker chamado `social-scheduler` na mesma conta, criado em 18/08/2026 pelos
-deploys da branch `main` enquanto ela era um tronco separado. Ele não atende domínio nenhum, mas
-aponta pro MESMO D1, então continua com um Cron Trigger próprio publicando da fila. Com os dois
-troncos unificados ele virou duplicata: apague com `npx wrangler delete --name social-scheduler`
-depois de conferir no painel da Cloudflare que ele não tem secret que o `atenta` não tenha.
+Existiu um segundo Worker chamado `social-scheduler`, criado em 18/08/2026 pelos deploys da branch
+`main` enquanto ela era um tronco separado, com cron próprio e o MESMO D1 — ou seja, publicando da
+fila com código velho. Em 18/12/2026 ele já não existia na conta, e nenhum Worker além do `atenta`
+usa o D1 da fila (conferido pela API). Se algum dia aparecer outro Worker com esse `database_id` e um
+cron, é o mesmo problema: ele publica da fila sem conhecer as regras novas.
 
 ## Stack
 
@@ -186,8 +186,13 @@ quarta aba da Agenda, que é onde nasceu. Duas das três peças que ele mostra n
 funcionalidade inteira, e enquanto era aba ele herdava os **filtros da Agenda**: filtrar por
 "rascunho" apagava os publicados, que são justamente as âncoras contra as quais se planeja.
 
-A tela monta a grade 3-colunas do perfil, mais novo no canto superior esquerdo, com as
-**três** coisas que compõem a aparência do feed:
+A tela imita o **perfil do app do Instagram** — @ no topo, foto, posts/seguidores/seguindo, bio,
+abas e a grade — com os dados reais da conta. No celular ela ocupa a tela inteira e as ideias
+ficam numa aba ao lado da Grade; no computador o perfil é um painel da largura de um celular, com as
+ideias num card ao lado.
+
+A grade tem 3 colunas, mais novo no canto superior esquerdo, com as **três** coisas que compõem a
+aparência do feed:
 
 | Peça | De onde vem | Arrasta? |
 | --- | --- | --- |
@@ -209,6 +214,17 @@ permutação; arrastar pra cima de um explica isso em vez de não fazer nada.
 
 Com mais de um Instagram conectado, o perfil da grade se escolhe num seletor no cabeçalho da tela:
 uma grade é UM perfil, e misturar dois desenharia um feed que nenhum dos dois vai ter.
+
+Ao lado da Grade fica a aba **Reels**: só os Reels do perfil (publicados, agendados e rascunhos), em
+9:16, como o app mostra. Ela não arrasta — a ordem é a da publicação, e quem decide a ordem é a
+Grade. E a **foto do perfil** tem um "+" no canto: tocar abre Reel, Post ou Story. Reel e Post abrem o
+compositor já com aquela conta marcada e o formato escolhido; Story abre a galeria direto (ver "Story
+primeiro", mais abaixo).
+
+Com Story nas últimas ou nas próximas 24h, a foto ganha o **anel**, como no app — só que ele diz o
+status, não se foi visto: um arco por Story, roxo na fila, tracejado em rascunho, vermelho se falhou,
+cinza se já está no ar. Tocar abre os Stories em sequência, crescendo da foto, com o estado de cada um
+e um atalho pro detalhe; o "+" continua no canto pra criar.
 
 ### Ideias (a lista ao lado da grade)
 
@@ -338,13 +354,38 @@ e no sino um "Reel de teste rodou — decidir no app do Instagram", que abre o p
 O lembrete some sozinho depois de 7 dias, porque a graduação acontece fora daqui e ele não teria como
 se apagar ao ser atendido.
 
+**Story primeiro**: o Story não passa mais pelo formulário de post. Tocar em **Story** — no menu **Criar**
+do cabeçalho ou no "+" da foto do perfil, no Planejar — abre a galeria do aparelho no mesmo toque, e o
+que você escolhe já aparece tocando em tela cheia, como no app: dá pra reordenar arrastando as
+miniaturas, tirar, acrescentar, ver as faixas que o Instagram cobre e escrever a nota. Depois, "Próximo"
+(no celular) pede só o que o Story tem: quando sai (Agora, hoje 18:00, amanhã 9:00 ou outra hora), quem
+publica e a nota. Foto que não é 9:16 entra inteira, com um degradê das cores dela atrás — que é o
+que o app faz, e que a API não promete fazer sozinha —, e "Preencher a tela" recorta. PNG vira JPEG,
+porque é o único formato de imagem que a API de publicação aceita.
+
 **Vários Stories de uma vez**: a API publica um arquivo por Story (não existe Story em carrossel),
 mas nada impede publicar vários seguidos. Escolhendo Story com 2+ arquivos, o compositor cria **um
-post por arquivo**, espaçados de 1 minuto — o espaçamento é o que garante a ordem, já que o poller
-varre em lote. Cada Story aparece separado na lista e pode ser cancelado sozinho.
+post por arquivo**, espaçados de 1 minuto, todos com o mesmo id de sequência (`options.sequencia`).
+É o id, e não o espaçamento, que garante a ordem: o poller só começa um quadro depois que o anterior
+saiu. Se um quadro falha de vez (ou fica ambíguo), os seguintes param com o motivo em vez de
+publicar pulando ele; cancelar um quadro o tira da sequência. Cada Story aparece separado na lista.
 
 Story some em 24h e **não exibe legenda**; a API também não publica Story em carrossel nem
-elementos interativos (stickers, links, música), só a imagem/vídeo base.
+elementos interativos (stickers, links, música), só a imagem/vídeo base. Por isso, com só Instagram
+marcado, o campo de legenda vira **"Nota pra você"**: o que pôr no app depois (a música, quem marcar,
+o link). A nota fica só aqui — o adapter não manda `caption` num container de Story. A
+pré-visualização também muda: em vez do card de feed, um visor 9:16 que toca a sequência como o app
+(barras de progresso, toque nas laterais pra voltar/avançar, segurar pausa) e mostra, a pedido, as
+faixas que o @ e a caixa de resposta cobrem.
+
+**"Eu posto no app"**: como a API não põe música, figurinha nem link, o Story tem um ajuste a mais,
+**Quem publica o Story** — o ATENTA na hora marcada, ou você no app. Escolhendo você, o poller nunca
+publica aquele Story (`options.lembrete`). Na hora marcada ele vira pendência no **sino** (ponto roxo,
+não vermelho: nada quebrou) e no **Painel**, e abrir leva ao post com o arquivo pronto: no celular,
+**Compartilhar no Instagram** abre a folha do sistema com o arquivo; no computador, **Baixar
+arquivo**. A nota fica ao lado, com "Copiar". **Já postei** marca como publicado (sem id da rede —
+não há como saber o do que foi postado fora) e, numa sequência, já passa pro Story seguinte. Não há
+e-mail nem push: o aviso existe só com o dashboard aberto, por escolha.
 
 No **YouTube** a escolha (Vídeo / Short) é só previsão: a API não tem flag de Short — o YouTube
 classifica sozinho quando o vídeo é vertical e tem até 3min. A opção ajusta a pré-visualização e os
@@ -355,7 +396,7 @@ Posts criados antes disso não têm o campo `format` gravado; o adapter cai na r
 
 ## Enfileirando um post
 
-Pelo dashboard: **Novo post**. O CLI `enqueue` foi removido — ele criava o post sem `owner_id`, que
+Pelo dashboard: **Criar** → **Post** (ou **Story**). O CLI `enqueue` foi removido — ele criava o post sem `owner_id`, que
 com login de verdade nasceria invisível (toda consulta filtra por dono).
 
 
