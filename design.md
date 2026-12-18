@@ -247,7 +247,9 @@ pra decidir.
 ¹ O limite de legenda é o **único** da tabela que não passa pelo `validate()` — ele existe só como
 aviso no compositor (`PLATFORM_CAPTION_LIMITS`). Quem corta o excesso é a própria rede.
 
-**Formatos de arquivo:** JPEG, PNG, MP4, MOV. RAW de câmera (`.ARW`/`.CR2`/`.NEF`) é recusado na
+**Formatos de arquivo:** JPEG, PNG, MP4, MOV — com uma ressalva: a API do **Instagram** só aceita
+**JPEG** como imagem. O editor de Story converte PNG no navegador; o compositor de post ainda não (ver
+funcionalidades.md §6.5). RAW de câmera (`.ARW`/`.CR2`/`.NEF`) é recusado na
 entrada — passa num filtro `image/*` e sobe, mas toda rede recusa na hora de publicar.
 
 **Quem precisa de `public_url`:** Instagram, Facebook (posts com mídia) e Pinterest — a plataforma

@@ -7,7 +7,7 @@ import type { GridPreview, Post, Target } from '@/lib/types';
 import { ALLOWED_MIME_TYPES, isVideoMime } from '@/lib/platforms';
 import { fmtDateTime } from '@/lib/format';
 import { readMediaMetadata } from '@/lib/mediaMetadata';
-import { requestCompose, requestPrefillMedia } from '@/lib/composer-bus';
+import { requestCompose, requestPrefillMedia, requestStory } from '@/lib/composer-bus';
 import {
   createGridPreview,
   deleteGridPreview,
@@ -269,8 +269,12 @@ export function GridPlanner({
   }
 
   // Tocar na foto do perfil (ou no + da aba Reels) abre o compositor já com ESTA conta e o formato.
+  // Story é diferente: abre a galeria no mesmo toque, como no app (ver `requestStory`). Por isso a
+  // chamada é síncrona aqui dentro do gesto — um `await` antes dela e o seletor não abre.
   function criar(format: FormatoCriar) {
-    if (igAccount) requestCompose({ accountId: igAccount.id, format });
+    if (!igAccount) return;
+    if (format === 'story') requestStory({ accountId: igAccount.id });
+    else requestCompose({ accountId: igAccount.id, format });
   }
 
   const dragProps = (tile: Tile) => ({

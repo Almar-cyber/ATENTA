@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { BarChart3, CalendarDays, Check, CheckCircle2, Grid3x3, LayoutDashboard, Link2, LogOut, Menu, Plus, Smile } from 'lucide-react';
+import { BarChart3, CalendarDays, Check, CheckCircle2, CircleFadingPlus, Grid3x3, ImagePlus, LayoutDashboard, Link2, LogOut, Menu, Plus, Smile } from 'lucide-react';
 import { toast } from 'sonner';
 import { SchedulerProvider, useScheduler } from '@/store';
 import type { View } from '@/store';
@@ -18,7 +18,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { PostComposer } from '@/components/PostComposer';
-import { onConnectRequest } from '@/lib/composer-bus';
+import { StoryComposer } from '@/components/StoryComposer';
+import { onConnectRequest, requestStory } from '@/lib/composer-bus';
 import { PlatformAvatar } from '@/components/PlatformAvatar';
 import { NotificationsBell } from '@/components/NotificationsBell';
 import { ListView } from '@/components/ListView';
@@ -218,10 +219,34 @@ function Header({
             + conta caberem ao lado do wordmark, e a fileira de cima quebrava em duas. Ícone-só
             (44px, do tamanho do sino/conta ao lado) devolve tudo pra uma fileira só — o rótulo some
             porque "+" já é o símbolo universal de criar, sem precisar de explicação ao lado. */}
-        <Button size="lg" onClick={onNewPost} aria-label="Novo post" className="px-3 sm:px-6">
-          <Plus className="size-4" />
-          <span className="hidden sm:inline">Novo post</span>
-        </Button>
+        {/* O "+" abre o criar, como no app: Post (o compositor, com todas as redes) ou Story, que
+            vai direto pra galeria no mesmo toque (ver StoryComposer). O menu custa um toque a mais
+            no post, e foi o preço aceito: no Story ele economiza quatro. */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="lg" aria-label="Criar" className="px-3 sm:px-6">
+              <Plus className="size-4" />
+              <span className="hidden sm:inline">Criar</span>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-60">
+            <DropdownMenuItem onSelect={onNewPost}>
+              <ImagePlus className="size-4" />
+              <span className="flex flex-col">
+                <span className="font-medium">Post</span>
+                <span className="text-xs text-muted-foreground">Feed, Reel e as outras redes</span>
+              </span>
+            </DropdownMenuItem>
+            {/* Síncrono dentro do toque: é o que deixa a galeria abrir (ver composer-bus). */}
+            <DropdownMenuItem onSelect={() => requestStory()}>
+              <CircleFadingPlus className="size-4" />
+              <span className="flex flex-col">
+                <span className="font-medium">Story</span>
+                <span className="text-xs text-muted-foreground">Instagram</span>
+              </span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         {/* Num app multi-conta, saber EM QUAL conta você está deixou de ser detalhe: o mesmo
             navegador pode ter entrado com outro e-mail. Por isso o e-mail aparece no menu, e não
             só um botão "Sair" solto. O menu também afasta o Sair do CTA primário ao lado. */}
@@ -501,6 +526,10 @@ function Dashboard({
       <ComposerModal open={composerOpen} onClose={closeComposer}>
         <PostComposer aberto={composerOpen} onRequestOpen={openComposer} onDone={closeComposer} />
       </ComposerModal>
+
+      {/* Sempre montado, pelo mesmo motivo do compositor: quem pede um Story (o "+" e a foto do
+          perfil) fala com ele pelo barramento, e ele precisa estar vivo pra abrir a galeria no toque. */}
+      <StoryComposer />
 
       <Dialog open={justConnected} onOpenChange={(v) => !v && setJustConnected(false)}>
         <DialogContent className="sm:max-w-sm">

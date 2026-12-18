@@ -131,3 +131,32 @@ export function onCompose(fn: ComposeListener): () => void {
 export function requestCompose(payload: ComposePayload): void {
   composeListeners.forEach((fn) => fn(payload));
 }
+
+// ---------------------------------------------------------------------------
+// "Story primeiro"
+//
+// Tocar em Story abre a GALERIA no mesmo toque, como no app do Instagram — e não um formulário que
+// pede conta, formato e só então o arquivo. O editor de Story (StoryComposer) fica sempre montado
+// e, ao ouvir este pedido, clica no seu <input type=file> NA HORA.
+//
+// Por isso `requestStory` tem que ser chamado direto do handler do toque, nunca depois de um
+// `await`: o navegador só abre o seletor de arquivos dentro do gesto que o pediu (no iPhone, de
+// forma estrita), e um pedido que chega fora dele é ignorado sem erro nenhum.
+// ---------------------------------------------------------------------------
+
+export interface StoryPayload {
+  /** A conta do perfil de onde se tocou. Ausente (o "+" do cabeçalho), vale a primeira ativa. */
+  accountId?: string;
+}
+
+type StoryListener = (p: StoryPayload) => void;
+const storyListeners = new Set<StoryListener>();
+
+export function onStory(fn: StoryListener): () => void {
+  storyListeners.add(fn);
+  return () => storyListeners.delete(fn);
+}
+
+export function requestStory(payload: StoryPayload = {}): void {
+  storyListeners.forEach((fn) => fn(payload));
+}

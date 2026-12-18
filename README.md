@@ -217,8 +217,9 @@ uma grade é UM perfil, e misturar dois desenharia um feed que nenhum dos dois v
 
 Ao lado da Grade fica a aba **Reels**: só os Reels do perfil (publicados, agendados e rascunhos), em
 9:16, como o app mostra. Ela não arrasta — a ordem é a da publicação, e quem decide a ordem é a
-Grade. E a **foto do perfil** tem um "+" no canto: tocar abre Reel, Post ou Story, e o compositor
-já vem com aquela conta marcada e o formato escolhido.
+Grade. E a **foto do perfil** tem um "+" no canto: tocar abre Reel, Post ou Story. Reel e Post abrem o
+compositor já com aquela conta marcada e o formato escolhido; Story abre a galeria direto (ver "Story
+primeiro", mais abaixo).
 
 Com Story nas últimas ou nas próximas 24h, a foto ganha o **anel**, como no app — só que ele diz o
 status, não se foi visto: um arco por Story, roxo na fila, tracejado em rascunho, vermelho se falhou,
@@ -353,6 +354,15 @@ e no sino um "Reel de teste rodou — decidir no app do Instagram", que abre o p
 O lembrete some sozinho depois de 7 dias, porque a graduação acontece fora daqui e ele não teria como
 se apagar ao ser atendido.
 
+**Story primeiro**: o Story não passa mais pelo formulário de post. Tocar em **Story** — no menu **Criar**
+do cabeçalho ou no "+" da foto do perfil, no Planejar — abre a galeria do aparelho no mesmo toque, e o
+que você escolhe já aparece tocando em tela cheia, como no app: dá pra reordenar arrastando as
+miniaturas, tirar, acrescentar, ver as faixas que o Instagram cobre e escrever a nota. Depois, "Próximo"
+(no celular) pede só o que o Story tem: quando sai (Agora, hoje 18:00, amanhã 9:00 ou outra hora), quem
+publica e a nota. Foto que não é 9:16 entra inteira, com um degradê das cores dela atrás — que é o
+que o app faz, e que a API não promete fazer sozinha —, e "Preencher a tela" recorta. PNG vira JPEG,
+porque é o único formato de imagem que a API de publicação aceita.
+
 **Vários Stories de uma vez**: a API publica um arquivo por Story (não existe Story em carrossel),
 mas nada impede publicar vários seguidos. Escolhendo Story com 2+ arquivos, o compositor cria **um
 post por arquivo**, espaçados de 1 minuto, todos com o mesmo id de sequência (`options.sequencia`).
@@ -386,7 +396,7 @@ Posts criados antes disso não têm o campo `format` gravado; o adapter cai na r
 
 ## Enfileirando um post
 
-Pelo dashboard: **Novo post**. O CLI `enqueue` foi removido — ele criava o post sem `owner_id`, que
+Pelo dashboard: **Criar** → **Post** (ou **Story**). O CLI `enqueue` foi removido — ele criava o post sem `owner_id`, que
 com login de verdade nasceria invisível (toda consulta filtra por dono).
 
 

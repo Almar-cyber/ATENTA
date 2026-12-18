@@ -10,6 +10,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useScheduler } from '@/store';
 import { onPrefill, onPrefillDate, onEdit, onPrefillMedia, onCompose } from '@/lib/composer-bus';
 import { createPost, fetchMediaFile, updatePost, uploadMedia } from '@/lib/api';
+import { STORY_GAP_MINUTES, criarSequenciaDeStories, subirFila } from '@/lib/stories';
 import type { CreatePostPayload } from '@/lib/api';
 import { fmtBytes, fmtDateTime, fmtDuration, isoToLocalInput, localToIso } from '@/lib/format';
 import { readMediaMetadata } from '@/lib/mediaMetadata';
@@ -57,10 +58,6 @@ function defaultDraftSlot(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T09:00`;
 }
 
-// Intervalo entre os Stories de uma sequência. O poller varre a cada 10min e publica em lote; sem
-// um espaçamento no `scheduled_for`, a ordem em que apareceriam no perfil seria a da consulta, não
-// a da fila de mídia.
-const STORY_GAP_MINUTES = 1;
 
 function newKey() {
   return crypto.randomUUID();
@@ -608,28 +605,9 @@ export function PostComposer({
 
     setSubmitting(true);
     try {
-      const mediaIds: string[] = [];
-      // Quantos arquivos ainda precisam SUBIR (os que já têm assetId vieram de um post duplicado e
-      // não sobem de novo) — é o denominador de "arquivo 2 de 3" no botão.
-      const aEnviar = queue.filter((i) => !i.assetId && i.file).length;
-      let enviados = 0;
-      for (const item of queue) {
-        if (item.assetId) mediaIds.push(item.assetId);
-        else if (item.file) {
-          const meta = { duration_seconds: item.duration_seconds, width: item.width, height: item.height };
-          // Sem isso o botão ficava em "Agendando..." parado durante todo o upload. Num vídeo de um
-          // minuto isso é tempo suficiente pra parecer travado e a pessoa recarregar a página — o
-          // que aí sim aborta o envio. O callback já existia em uploadMedia e ninguém passava.
-          mediaIds.push(
-            (
-              await uploadMedia(item.file, meta, (fracao) =>
-                setUploadProgresso({ atual: enviados + 1, total: aEnviar, fracao })
-              )
-            ).id
-          );
-          enviados++;
-        }
-      }
+      // Sem o progresso, o botão ficava em "Agendando..." parado durante todo o upload — num vídeo
+      // de um minuto, tempo bastante pra parecer travado e a pessoa recarregar a página.
+      const mediaIds = await subirFila(queue, setUploadProgresso);
       setUploadProgresso(null);
       // A capa é um upload próprio (não entra no carrossel do post).
       let coverMediaId: string | undefined;
@@ -671,16 +649,7 @@ export function PostComposer({
         // mas não a garante — uma falha passageira atrasa um quadro e os seguintes passariam na
         // frente. Quem garante é o id da sequência: com ele o servidor só publica um quadro depois
         // que o anterior saiu.
-        const sequencia = crypto.randomUUID();
-        for (let i = 0; i < mediaIds.length; i++) {
-          await createPost({
-            ...base,
-            scheduled_for: new Date(startedAt + i * STORY_GAP_MINUTES * 60_000).toISOString(),
-            target_account_ids: storyAccountIds,
-            media_asset_ids: [mediaIds[i]],
-            instagram_story_sequence: sequencia,
-          });
-        }
+        await criarSequenciaDeStories({ base, contas: storyAccountIds, midias: mediaIds, inicio: startedAt });
         // As demais redes não têm Story: recebem um post só, com a fila inteira.
         if (nonStoryAccountIds.length) {
           await createPost({

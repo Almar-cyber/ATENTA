@@ -28,8 +28,9 @@ import { useMediaUrl } from '@/lib/useMediaUrl';
  *   usePressDrag): a mídia não recebe toque e o quadro desliga o callout.
  */
 
-/** Quanto uma foto fica na tela. Só pra a prévia andar — o Instagram não publica o número dele. */
-const FOTO_MS = 5000;
+/** Quanto uma foto fica na tela. O Instagram não publica o número; as fontes divergem entre 5s e 7s,
+ *  e a maioria diz 7. */
+const FOTO_MS = 7000;
 /** Segurar por mais que isto é pausar, não tocar. */
 const SEGURAR_MS = 200;
 /** Largura do quadro: 9:16 dentro do teto de ~340px de altura que todo preview respeita. */
@@ -47,6 +48,8 @@ export function StoryPreview({
   largura = LARGURA,
   rodape = true,
   onIndice,
+  zonas: zonasDeFora,
+  irPara,
 }: {
   platform: Platform;
   accountName: string;
@@ -62,6 +65,12 @@ export function StoryPreview({
   rodape?: boolean;
   /** Avisa qual quadro está na tela, pra quem monta o visualizador mostrar ações daquele quadro. */
   onIndice?: (i: number) => void;
+  /** As faixas cobertas, comandadas de fora (o editor de Story tem a ferramenta própria). Presente,
+   *  o botão "Mostrar o que o Instagram cobre" daqui some — dois controles da mesma coisa brigariam. */
+  zonas?: boolean;
+  /** Ir a um quadro e PARAR nele: o editor, quando a pessoa toca numa miniatura pra olhar ou mexer
+   *  naquele Story. `pedido` muda a cada toque, pra tocar de novo no mesmo quadro também valer. */
+  irPara?: { indice: number; pedido: number };
 }) {
   const reduzido = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [indice, setIndice] = useState(0);
@@ -70,13 +79,20 @@ export function StoryPreview({
   const [pausado, setPausado] = useState(reduzido);
   const [segurando, setSegurando] = useState(false);
   const [progresso, setProgresso] = useState(0);
-  const [zonas, setZonas] = useState(false);
+  const [zonasAqui, setZonas] = useState(false);
+  const zonas = zonasDeFora ?? zonasAqui;
 
   const total = media.length;
   const atual = Math.min(indice, Math.max(0, total - 1));
   useEffect(() => {
     onIndice?.(atual);
   }, [atual, onIndice]);
+  useEffect(() => {
+    if (!irPara) return;
+    setIndice(irPara.indice);
+    setVolta((v) => v + 1);
+    setPausado(true);
+  }, [irPara]);
   const quandoAtual = quadros?.[atual]?.quando ?? quando;
   const etiqueta = quadros?.[atual]?.etiqueta;
   const item = media[atual];
@@ -269,15 +285,17 @@ export function StoryPreview({
         </span>
       </div>
 
-      <button
-        type="button"
-        onClick={() => setZonas((z) => !z)}
-        aria-pressed={zonas}
-        className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-      >
-        <ScanLine className="size-3.5" />
-        {zonas ? 'Esconder o que o Instagram cobre' : 'Mostrar o que o Instagram cobre'}
-      </button>
+      {zonasDeFora === undefined && (
+        <button
+          type="button"
+          onClick={() => setZonas((z) => !z)}
+          aria-pressed={zonas}
+          className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+        >
+          <ScanLine className="size-3.5" />
+          {zonas ? 'Esconder o que o Instagram cobre' : 'Mostrar o que o Instagram cobre'}
+        </button>
+      )}
 
       {rodape && (
       <div className="w-full border-t px-1 pt-2 text-center text-xs text-muted-foreground">
