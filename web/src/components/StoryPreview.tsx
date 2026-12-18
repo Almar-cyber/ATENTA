@@ -43,12 +43,25 @@ export function StoryPreview({
   accountName,
   media,
   quando,
+  quadros,
+  largura = LARGURA,
+  rodape = true,
+  onIndice,
 }: {
   platform: Platform;
   accountName: string;
   media: QueuedMedia[];
   /** Quando sai (ISO). Vai no cabeçalho no lugar do "há 3 h" do app. */
   quando?: string;
+  /** Horário e etiqueta POR QUADRO — no visualizador do perfil cada Story é um post com hora e
+   *  estado próprios. Ausente, vale `quando` pra todos (o compositor: uma hora, vários arquivos). */
+  quadros?: { quando?: string; etiqueta?: string }[];
+  /** Largura do quadro. O visualizador do perfil usa um bem maior que o do compositor. */
+  largura?: number | string;
+  /** O rodapé de medidas (ideal, seu arquivo). Serve pra quem está montando, não pra quem revisa. */
+  rodape?: boolean;
+  /** Avisa qual quadro está na tela, pra quem monta o visualizador mostrar ações daquele quadro. */
+  onIndice?: (i: number) => void;
 }) {
   const reduzido = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [indice, setIndice] = useState(0);
@@ -61,6 +74,11 @@ export function StoryPreview({
 
   const total = media.length;
   const atual = Math.min(indice, Math.max(0, total - 1));
+  useEffect(() => {
+    onIndice?.(atual);
+  }, [atual, onIndice]);
+  const quandoAtual = quadros?.[atual]?.quando ?? quando;
+  const etiqueta = quadros?.[atual]?.etiqueta;
   const item = media[atual];
   const url = useMediaUrl(item);
   const video = isVideoMime(item?.mime_type);
@@ -147,10 +165,10 @@ export function StoryPreview({
     !!item?.width && !!item?.height && Math.abs(item.width / item.height - recomendado.width / recomendado.height) > 0.02;
 
   return (
-    <div className="flex w-full max-w-[300px] flex-col items-center gap-2">
+    <div className="flex w-full flex-col items-center gap-2" style={{ maxWidth: rodape ? 300 : undefined }}>
       <div
         className="relative select-none overflow-hidden rounded-2xl border-2 border-brand bg-black [-webkit-touch-callout:none]"
-        style={{ width: LARGURA, aspectRatio: 9 / 16 }}
+        style={{ width: largura, aspectRatio: 9 / 16 }}
         onPointerDown={apertar}
         onPointerUp={soltar}
         onPointerLeave={soltar}
@@ -222,9 +240,14 @@ export function StoryPreview({
             <span className="truncate text-[11px] font-semibold text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.6)]">
               {accountName}
             </span>
-            {quando && (
+            {quandoAtual && (
               <span className="shrink-0 text-[11px] text-white/80 [text-shadow:0_1px_2px_rgb(0_0_0/0.6)]">
-                {fmtQuando(quando)}
+                {fmtQuando(quandoAtual)}
+              </span>
+            )}
+            {etiqueta && (
+              <span className="mr-8 shrink-0 rounded bg-black/55 px-1 py-px text-[10px] font-medium text-white">
+                {etiqueta}
               </span>
             )}
           </div>
@@ -256,6 +279,7 @@ export function StoryPreview({
         {zonas ? 'Esconder o que o Instagram cobre' : 'Mostrar o que o Instagram cobre'}
       </button>
 
+      {rodape && (
       <div className="w-full border-t px-1 pt-2 text-center text-xs text-muted-foreground">
         <div>
           {total > 1 ? `${total} Stories em sequência · ` : ''}some em 24h · sem legenda
@@ -269,6 +293,7 @@ export function StoryPreview({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

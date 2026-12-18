@@ -220,6 +220,11 @@ Ao lado da Grade fica a aba **Reels**: só os Reels do perfil (publicados, agend
 Grade. E a **foto do perfil** tem um "+" no canto: tocar abre Reel, Post ou Story, e o compositor
 já vem com aquela conta marcada e o formato escolhido.
 
+Com Story nas últimas ou nas próximas 24h, a foto ganha o **anel**, como no app — só que ele diz o
+status, não se foi visto: um arco por Story, roxo na fila, tracejado em rascunho, vermelho se falhou,
+cinza se já está no ar. Tocar abre os Stories em sequência, crescendo da foto, com o estado de cada um
+e um atalho pro detalhe; o "+" continua no canto pra criar.
+
 ### Ideias (a lista ao lado da grade)
 
 **Ideia é um post que ainda não tem data** (`grid_previews`, migrações `0003` e `0013`). Nasceu como

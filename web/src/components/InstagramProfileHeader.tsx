@@ -1,9 +1,14 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CircleFadingPlus, Clapperboard, ExternalLink, Grid3x3, ImagePlus, Loader2, Plus } from 'lucide-react';
 import type { Account } from '@/lib/types';
 import type { FeedProfile } from '@/lib/api';
 import { PLATFORM_COLORS } from '@/lib/platforms';
+import { fmtQuando } from '@/lib/format';
+import { fundoDoAnel, rotuloDoAnel } from '@/lib/storyRing';
+import type { Anel, QuadroDoAnel } from '@/lib/storyRing';
 import { PlatformIcon } from './PlatformIcon';
+import { StoryViewer } from './StoryViewer';
+import type { Origem } from './StoryViewer';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -41,53 +46,109 @@ export function InstagramProfileHeader({
   account,
   profile,
   adding,
+  anel,
   onAddArt,
   onCriar,
+  onAbrirStory,
 }: {
   account: Account;
   profile: FeedProfile | null | undefined;
   adding: boolean;
+  /** Os Stories desta conta nas 24h pra cada lado — ver `montarAnel` (lib/storyRing). */
+  anel: Anel;
   onAddArt: () => void;
-  /** Tocou na foto e escolheu o formato: abre o compositor com esta conta e esse formato. */
+  /** Tocou no "+" e escolheu o formato: abre o compositor com esta conta e esse formato. */
   onCriar: (format: FormatoCriar) => void;
+  /** "Detalhes" de um quadro no visualizador: abre o post dele. */
+  onAbrirStory: (q: QuadroDoAnel) => void;
 }) {
   const username = profile?.username ?? (/^[\w.]+$/.test(account.display_name) ? account.display_name : null);
   const nome = profile?.name ?? (profile?.username ? null : account.display_name);
+  const arroba = username ? `@${username}` : account.display_name;
+
+  const [menu, setMenu] = useState(false);
+  const [vendo, setVendo] = useState(false);
+  const [origem, setOrigem] = useState<Origem | null>(null);
+  const fotoRef = useRef<HTMLButtonElement>(null);
+  const temStories = anel.quadros.length > 0;
+
+  function tocarFoto() {
+    // Como no app: com Story, a foto abre os Stories; sem, ela é a porta do criar.
+    if (!temStories) {
+      setMenu(true);
+      return;
+    }
+    const r = fotoRef.current?.getBoundingClientRect();
+    setOrigem(r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null);
+    setVendo(true);
+  }
 
   return (
     <div className="px-4 pb-4 pt-4">
       <div className="flex items-center gap-5">
-        {/* A FOTO É A PORTA DO CRIAR, como no app: o "+" no canto dela é onde o dedo vai pra
-            postar. Abre um menu e não o compositor direto porque a primeira decisão é o formato —
-            e é ela que muda o que o compositor pede (um vídeo vertical pro Reel, até 10 arquivos
-            pro Post). */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={`Criar para ${username ? `@${username}` : account.display_name}`}
-              title="Criar post, Reel ou Story"
-              className="relative shrink-0 rounded-full outline-none transition-transform focus-visible:ring-2 focus-visible:ring-brand active:scale-95"
-            >
+        {/* A FOTO E O "+" SÃO DOIS BOTÕES, irmãos — botão dentro de botão não é HTML válido. Como no
+            app: com Story na janela a foto abre o visualizador, sem Story ela abre o mesmo menu de
+            criar; e o "+" sempre cria. O menu é um só, aberto pelo "+" ou pela foto.
+
+            O ANEL é fundo, não borda: padding de 3px com o `conic-gradient` atrás, e um respiro de
+            2px em `bg-card` entre ele e a foto (ver `fundoDoAnel`). O tamanho não muda entre ter e
+            não ter Story, pra o cabeçalho não pular quando o primeiro é agendado. */}
+        <div className="relative shrink-0">
+          <button
+            ref={fotoRef}
+            type="button"
+            onClick={tocarFoto}
+            aria-label={rotuloDoAnel(anel, arroba, fmtQuando)}
+            aria-haspopup={temStories ? 'dialog' : 'menu'}
+            title={temStories ? 'Ver os Stories' : 'Criar post, Reel ou Story'}
+            className="block rounded-full p-[3px] outline-none transition-transform focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 active:scale-95"
+            style={{ background: fundoDoAnel(anel) }}
+          >
+            <span className="block rounded-full bg-card p-[2px]">
               <Foto url={profile?.profile_picture_url ?? null} />
-              <span className="absolute bottom-0 right-0 grid size-6 place-items-center rounded-full border-2 border-card bg-primary text-primary-foreground sm:size-7">
-                <Plus className="size-3.5 stroke-[3]" />
-              </span>
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-48">
-            <DropdownMenuLabel className="truncate text-xs font-normal text-muted-foreground">
-              Criar para {username ? `@${username}` : account.display_name}
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            {CRIAR.map(({ format, rotulo, icon: Icon }) => (
-              <DropdownMenuItem key={format} onSelect={() => onCriar(format)}>
-                <Icon className="size-4" />
-                {rotulo}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+            </span>
+          </button>
+          <DropdownMenu open={menu} onOpenChange={setMenu}>
+            <DropdownMenuTrigger asChild>
+              {/* A área de toque (36px) é maior que o desenho (24–28px): separado da foto, o "+"
+                  virou um alvo próprio, e no celular um círculo de 24px é pequeno pro dedo. */}
+              <button
+                type="button"
+                aria-label={`Criar para ${arroba}`}
+                title="Criar post, Reel ou Story"
+                className="absolute -bottom-1.5 -right-1.5 grid size-9 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              >
+                <span className="grid size-6 place-items-center rounded-full border-2 border-card bg-primary text-primary-foreground sm:size-7">
+                  <Plus className="size-3.5 stroke-[3]" />
+                </span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-48">
+              <DropdownMenuLabel className="truncate text-xs font-normal text-muted-foreground">
+                Criar para {arroba}
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {CRIAR.map(({ format, rotulo, icon: Icon }) => (
+                <DropdownMenuItem key={format} onSelect={() => onCriar(format)}>
+                  <Icon className="size-4" />
+                  {rotulo}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+        <StoryViewer
+          open={vendo}
+          onOpenChange={setVendo}
+          anel={anel}
+          conta={username ?? account.display_name}
+          origem={origem}
+          retorno={fotoRef}
+          onDetalhes={(q) => {
+            setVendo(false);
+            onAbrirStory(q);
+          }}
+        />
         <div className="min-w-0 flex-1">
           {nome && <p className="truncate text-sm font-semibold">{nome}</p>}
           {profile === undefined ? (

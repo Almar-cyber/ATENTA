@@ -24,6 +24,7 @@ import { planGridOrder, moveItem } from '@/lib/gridOrder';
 import { usePressDrag } from '@/lib/usePressDrag';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { buildReelTiles, buildTiles } from '@/lib/gridTiles';
+import { montarAnel } from '@/lib/storyRing';
 import type { Tile } from '@/lib/gridTiles';
 import type { Movable } from '@/lib/gridOrder';
 import { useScheduler } from '@/store';
@@ -142,6 +143,13 @@ export function GridPlanner({
   }, [posts, igAccount?.id]);
   const tiles = useMemo(() => buildTiles(postsDaConta, feed, previews), [postsDaConta, feed, previews]);
   const reelTiles = useMemo(() => buildReelTiles(postsDaConta, feed), [postsDaConta, feed]);
+  // Os Stories que a grade descarta (Story nunca ocupa quadrado) viram o anel da foto. Mesma lista,
+  // então o anel acompanha o poll da grade sem buscar nada a mais. O relógio é o do recálculo: o
+  // anel só muda de verdade quando a lista muda, e ela é rebuscada a cada poll.
+  const anel = useMemo(
+    () => montarAnel(postsDaConta, igAccount?.id ?? '', Date.now()),
+    [postsDaConta, igAccount?.id]
+  );
   const movableTiles = useMemo(() => tiles.filter((t) => t.movable), [tiles]);
   const movable: Movable[] = useMemo(
     () => movableTiles.map((t) => ({ id: t.domainId, kind: t.kind === 'preview' ? 'preview' : 'post', at: t.at })),
@@ -591,6 +599,8 @@ export function GridPlanner({
             adding={adding}
             onAddArt={() => fileRef.current?.click()}
             onCriar={criar}
+            anel={anel}
+            onAbrirStory={(q) => onOpen({ post: q.post, target: q.target })}
           />
           <input
             ref={fileRef}
