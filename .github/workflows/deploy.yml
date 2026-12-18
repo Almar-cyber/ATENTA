@@ -35,6 +35,12 @@ on:
         type: boolean
         required: false
         default: true
+      # TEMPORÁRIO: sai junto com o passo "Apagar o Worker duplicado", logo depois de usado.
+      apagar_duplicado:
+        description: 'Apagar o Worker duplicado social-scheduler (uma vez só)'
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   deploy:
@@ -90,3 +96,70 @@ jobs:
       - name: Publicar o Worker
         if: inputs.deploy
         run: npm run deploy
+
+      # TEMPORÁRIO: sai no commit seguinte ao uso. Apaga o Worker duplicado `social-scheduler`
+      # (funcionalidades.md §6.5): código de agosto, o mesmo D1 e cron de 1 em 1 minuto. Antes de
+      # apagar confere o que o README pede (nenhum secret que o código atual use e que o `atenta`
+      # não tenha) e que nenhum outro Worker depende dele. Essa segunda conferência é nossa, não do
+      # wrangler: no CI o `wrangler delete` responde "sim" sozinho a toda confirmação, inclusive à
+      # de quebrar dependentes. Toda chamada que falha para o passo, em vez de seguir sem saber.
+      - name: Apagar o Worker duplicado social-scheduler
+        if: inputs.apagar_duplicado
+        run: |
+          set -euo pipefail
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers"
+          cf() {
+            local out
+            out=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API/$1")
+            if ! echo "$out" | jq -e '.success == true' > /dev/null; then
+              echo "::error::A Cloudflare recusou $1: $(echo "$out" | jq -c '.errors' 2>/dev/null || echo "$out")" >&2
+              return 1
+            fi
+            echo "$out"
+          }
+
+          lista=$(cf scripts)
+          echo "--- Workers na conta: $(echo "$lista" | jq -r '[.result[].id] | join(" ")')"
+          if ! echo "$lista" | jq -e '.result[] | select(.id == "social-scheduler")' > /dev/null; then
+            echo "social-scheduler não existe: nada a apagar."
+            exit 0
+          fi
+
+          refs=$(cf scripts/social-scheduler/references)
+          tails=$(cf tails/by-consumer/social-scheduler)
+          dependentes=$(jq -n --argjson r "$refs" --argjson t "$tails" '
+            ($r.result.services.incoming // [] | length)
+            + (if $r.result.services.pages_function == true then 1 else 0 end)
+            + ([$r.result.durable_objects // [] | .[] | select(.service != "social-scheduler")] | length)
+            + ($r.result.dispatch_outbounds // [] | length)
+            + ($t.result // [] | length)')
+          echo "--- Dependentes: $dependentes"
+          if [ "$dependentes" != 0 ]; then
+            echo "$refs" | jq '.result'
+            echo "::error::Outros Workers dependem do social-scheduler. Não apaguei."
+            exit 1
+          fi
+
+          cf scripts/social-scheduler/secrets | jq -r '.result[].name' | sort > velho.txt
+          cf scripts/atenta/secrets | jq -r '.result[].name' | sort > atual.txt
+          echo "--- Secrets (só os nomes)"
+          echo "social-scheduler: $(tr '\n' ' ' < velho.txt)"
+          echo "atenta:           $(tr '\n' ' ' < atual.txt)"
+          bloqueia=0
+          for nome in $(comm -23 velho.txt atual.txt); do
+            if grep -rqw -- "$nome" src wrangler.toml; then
+              echo "::error::$nome só existe no social-scheduler e o código atual usa: o valor se perderia."
+              bloqueia=1
+            else
+              echo "$nome só existe no social-scheduler, e o código atual não usa."
+            fi
+          done
+          [ "$bloqueia" = 0 ] || exit 1
+
+          echo "--- Apagando"
+          npx wrangler delete --name social-scheduler
+          if cf scripts | jq -e '.result[] | select(.id == "social-scheduler")' > /dev/null; then
+            echo "::error::social-scheduler continua na conta depois do delete."
+            exit 1
+          fi
+          echo "social-scheduler apagado."
