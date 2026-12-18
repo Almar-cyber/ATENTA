@@ -31,6 +31,7 @@ import type { PainelDestino } from '@/lib/pendencias';
 import { ConnectionsView } from '@/components/ConnectionsView';
 import { FilterMenu } from '@/components/FilterMenu';
 import { PostDialog } from '@/components/PostDialog';
+import { InstagramAusenteDialog, lerMotivoSemInstagram, type MotivoSemInstagram } from '@/components/InstagramAusenteDialog';
 import { AuthView } from '@/components/AuthView';
 import { useSession, signOut, type SessionUser } from '@/lib/auth';
 import { AvatarUsuario } from '@/components/AvatarUsuario';
@@ -332,6 +333,7 @@ function Dashboard({
   const [selection, setSelection] = useState<DialogSelection | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [justConnected, setJustConnected] = useState(false);
+  const [instagramAusente, setInstagramAusente] = useState<MotivoSemInstagram | null>(null);
 
   const openComposer = useCallback(() => setComposerOpen(true), []);
   const closeComposer = useCallback(() => setComposerOpen(false), []);
@@ -354,7 +356,11 @@ function Dashboard({
     const err = params.get('connect_error');
     if (connected) {
       setScreen('connections');
-      setJustConnected(true);
+      // Na Meta, a Página pode entrar sem o Instagram. Nesse caso o modal verde de "sucesso" era
+      // justamente o que escondia o problema: a pessoa ia conectar o Instagram e ele não aparecia.
+      const semInstagram = connected === 'meta' ? lerMotivoSemInstagram(params.get('instagram')) : null;
+      if (semInstagram) setInstagramAusente(semInstagram);
+      else setJustConnected(true);
       reload().catch(() => {});
     } else if (err) {
       setScreen('connections');
@@ -517,6 +523,8 @@ function Dashboard({
           </div>
         </DialogContent>
       </Dialog>
+
+      <InstagramAusenteDialog motivo={instagramAusente} onClose={() => setInstagramAusente(null)} />
 
       <PostDialog selection={selection} onClose={() => setSelection(null)} />
     </div>

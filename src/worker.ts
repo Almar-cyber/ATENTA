@@ -918,10 +918,15 @@ function checkState(request: Request, url: URL): { owner: string } | Response {
 // Volta pra /app, não pra raiz. A raiz é a LANDING pública (ver o handler de fetch): mandar o
 // retorno do OAuth pra lá deixava a pessoa numa URL que, no primeiro F5, servia a página de vendas
 // em vez do painel — o app seguia funcionando até alguém recarregar, e aí "sumia".
-function connectedRedirect(url: URL, platform: string): Response {
+//
+// `extra` carrega o que o app precisa saber além de "deu certo" — hoje só o `instagram=<motivo>` da
+// Meta. A frase fica no cliente (é um redirect 302, não há corpo onde levar texto), o motivo viaja
+// na query, mesmo esquema do `reason=limite_contas`.
+function connectedRedirect(url: URL, platform: string, extra: Record<string, string> = {}): Response {
+  const query = new URLSearchParams({ connected: platform, ...extra });
   return new Response(null, {
     status: 302,
-    headers: { Location: `${url.origin}/app?connected=${encodeURIComponent(platform)}`, 'Set-Cookie': clearStateCookie() },
+    headers: { Location: `${url.origin}/app?${query.toString()}`, 'Set-Cookie': clearStateCookie() },
   });
 }
 
@@ -1039,6 +1044,8 @@ async function handleMetaCallback(code: string, request: Request, url: URL, env:
   // não vem. Foi exatamente o que aconteceu com instagram_manage_insights.
   const metaScope = await fetchMetaGrantedScope(longLived.access_token, env);
 
+  let instagramsConectados = 0;
+  let buscaDoInstagramFalhou = false;
   for (const page of pagesJson.data) {
     const { ciphertext, iv } = await encryptJSON({ access_token: page.access_token }, env.TOKEN_ENCRYPTION_KEY);
     await upsertAccount(env, 'facebook', page.name, page.id, ciphertext, iv, ts, {}, null, checked.owner, metaScope);
@@ -1046,14 +1053,47 @@ async function handleMetaCallback(code: string, request: Request, url: URL, env:
     const igRes = await fetchWithRetry(
       `https://graph.facebook.com/${GRAPH_VERSION}/${page.id}?fields=instagram_business_account{username}&access_token=${encodeURIComponent(page.access_token)}`
     );
-    const igJson = igRes.ok ? ((await igRes.json()) as { instagram_business_account?: { id: string; username?: string } }) : {};
+    if (!igRes.ok) {
+      // Antes isto virava `{}` calado, indistinguível de "a Página não tem Instagram". Fica no log
+      // (o corpo da Meta diz QUAL permissão faltou) e vira motivo no retorno.
+      buscaDoInstagramFalhou = true;
+      console.error(`[oauth/meta] Instagram da Página ${page.id} não veio: ${igRes.status} ${await igRes.text()}`);
+      continue;
+    }
+    const igJson = (await igRes.json()) as { instagram_business_account?: { id: string; username?: string } };
     const ig = igJson.instagram_business_account;
     if (ig?.id) {
       await upsertAccount(env, 'instagram', ig.username || page.name, ig.id, ciphertext, iv, ts, {}, null, checked.owner, metaScope);
+      instagramsConectados++;
     }
   }
 
+  // A Página conecta sozinha, o Instagram não: ele só existe pra nós se for conta profissional,
+  // vinculada à Página, e liberada na tela do Facebook. Faltando qualquer um dos três, o fluxo
+  // terminava em "Conta conectada com sucesso!" com o Instagram ausente da tela, sem uma palavra
+  // sobre o porquê — quem foi conectar o Instagram via só que "nada aparece". O motivo vai junto
+  // pro app explicar o que conferir.
+  if (instagramsConectados === 0) {
+    return connectedRedirect(url, 'meta', { instagram: motivoSemInstagram(metaScope, buscaDoInstagramFalhou) });
+  }
+
   return connectedRedirect(url, 'meta');
+}
+
+/**
+ * Por que nenhuma conta do Instagram veio no consentimento da Meta.
+ *
+ * - `sem_permissao`: o `instagram_basic` não está entre os escopos concedidos — a pessoa desligou o
+ *   Instagram em "Editar acesso" na tela do Facebook. Só afirma isso com o escopo EM MÃOS: escopo
+ *   ilegível (null) não prova ausência nenhuma.
+ * - `erro`: a Meta recusou a busca do Instagram de alguma Página (detalhe no log).
+ * - `sem_vinculo`: a busca respondeu, e nenhuma Página tem Instagram profissional ligado a ela
+ *   (ou ele não foi marcado na tela de consentimento — do nosso lado os dois são indistinguíveis).
+ */
+function motivoSemInstagram(scope: string | null, buscaFalhou: boolean): 'sem_permissao' | 'erro' | 'sem_vinculo' {
+  if (scope !== null && !scope.split(',').includes('instagram_basic')) return 'sem_permissao';
+  if (buscaFalhou) return 'erro';
+  return 'sem_vinculo';
 }
 
 // Chaveia por (platform, external_account_id) — várias contas por rede convivem, mas reconectar a

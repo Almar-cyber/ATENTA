@@ -380,11 +380,26 @@ async function startConnect(platform: string, url: URL, owner: string, env: Env)
   // O teto é checado ANTES de mandar pro consentimento, não no callback: autorizar na plataforma e
   // só então ouvir "não deu" seria fazer a pessoa entregar acesso à conta dela à toa, e ainda
   // deixaria o app autorizado lá sem nada aqui.
+  //
+  // RECONECTAR NÃO É CONTA NOVA. Quem já tem conta da rede que está conectando passa: é
+  // reautenticação (o LinkedIn vence a cada 60 dias e não tem renovação automática) ou a segunda
+  // tentativa de uma conexão que veio pela metade — na Meta, a Página entra mesmo quando o
+  // Instagram não vem, e era ela que ocupava a única vaga e barrava a tentativa de buscá-lo. Sem
+  // esta exceção, a conta grátis ficava sem saída nos dois casos.
+  //
+  // E conta desativada não ocupa vaga: ela fica só pra guardar o histórico do que já saiu, sem
+  // token, e não publica mais nada.
   if (await limitesValem(owner, env)) {
-    const row = await env.DB.prepare(`select count(*) as total from accounts where owner_id = ?`)
-      .bind(owner)
-      .first<{ total: number }>();
-    if ((row?.total ?? 0) >= FREE_LIMITS.connections) {
+    const redes = platform === 'meta' ? ['facebook', 'instagram'] : [platform];
+    const row = await env.DB.prepare(
+      `select count(*) as total,
+              sum(case when platform in (${redes.map(() => '?').join(',')}) then 1 else 0 end) as da_rede
+         from accounts where owner_id = ? and status != 'disabled'`
+    )
+      .bind(...redes, owner)
+      .first<{ total: number; da_rede: number | null }>();
+    const reconectando = (row?.da_rede ?? 0) > 0;
+    if (!reconectando && (row?.total ?? 0) >= FREE_LIMITS.connections) {
       return Response.redirect(`${url.origin}/app?connect_error=${platform}&reason=limite_contas`, 302);
     }
   }

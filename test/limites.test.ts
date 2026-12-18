@@ -144,17 +144,44 @@ describe('limite de contas conectadas', () => {
     await nasceuEm(novo.id, DEPOIS);
     await criarConta(novo.id, 'ja-tem');
 
+    // Outra rede: a mesma rede é reconexão, e passa (ver abaixo).
     const res = await call(
-      new Request(`${ORIGIN}/api/connect/meta`, { headers: { Cookie: novo.cookie }, redirect: 'manual' })
+      new Request(`${ORIGIN}/api/connect/tiktok`, { headers: { Cookie: novo.cookie }, redirect: 'manual' })
     );
 
     expect(res.status).toBe(302);
     const destino = res.headers.get('location') ?? '';
     // Volta pro app com o motivo, e NÃO pra tela de consentimento da plataforma: entregar acesso
     // pra ouvir "não deu" depois seria pior que barrar antes.
-    expect(destino).toContain('connect_error=meta');
+    expect(destino).toContain('connect_error=tiktok');
     expect(destino).toContain('reason=limite_contas');
-    expect(destino).not.toContain('facebook.com');
+    expect(destino).not.toContain('tiktok.com');
+  });
+
+  // A Página do Facebook entra mesmo quando o Instagram não vem. Era ela que ocupava a única vaga e
+  // barrava a segunda tentativa — justamente a que ia buscar o Instagram. E reautenticar a própria
+  // conta (o LinkedIn vence a cada 60 dias) caía no mesmo muro.
+  it('conta nova no teto ainda reconecta a rede que já tem', async () => {
+    const novo = await register('novo@exemplo.com');
+    await nasceuEm(novo.id, DEPOIS);
+    await criarConta(novo.id, 'pagina-sem-instagram'); // facebook
+
+    const res = await call(
+      new Request(`${ORIGIN}/api/connect/meta`, { headers: { Cookie: novo.cookie }, redirect: 'manual' })
+    );
+    expect(res.headers.get('location') ?? '').not.toContain('limite_contas');
+  });
+
+  it('conta desativada não ocupa a vaga', async () => {
+    const novo = await register('novo@exemplo.com');
+    await nasceuEm(novo.id, DEPOIS);
+    const id = await criarConta(novo.id, 'desativada');
+    await env.DB.prepare(`update accounts set status = 'disabled' where id = ?`).bind(id).run();
+
+    const res = await call(
+      new Request(`${ORIGIN}/api/connect/tiktok`, { headers: { Cookie: novo.cookie }, redirect: 'manual' })
+    );
+    expect(res.headers.get('location') ?? '').not.toContain('limite_contas');
   });
 
   it('conta antiga com várias redes continua conectando', async () => {
