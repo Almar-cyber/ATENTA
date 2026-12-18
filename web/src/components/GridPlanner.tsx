@@ -269,7 +269,7 @@ export function GridPlanner({
     ...toque.itemProps(tile.key, tile.movable),
     ...(tile.movable
       ? {
-          draggable: true,
+          draggable: toque.arrasteNativo,
           onDragStart: () => (dragKey.current = tile.key),
           onDragOver: (e: DragEvent) => e.preventDefault(),
           onDrop: () => onDrop(tile.key),

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { useMediaQuery } from './useMediaQuery';
 
 // Arrastar por TOQUE, que é o que o HTML5 drag-and-drop não faz.
 //
@@ -20,6 +21,14 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 //
 // O ponteiro (mouse/caneta) continua no drag nativo do HTML — este módulo ignora tudo que não é
 // toque, então nada muda no desktop.
+//
+// NO TOQUE, O DRAG NATIVO TEM QUE ESTAR DESLIGADO (`arrasteNativo`). O iPhone tem os próprios gestos
+// de segurar o dedo: num elemento `draggable` ele levanta a peça pro arraste do sistema, e numa
+// imagem abre o menu de salvar/copiar. Os dois chegam por volta de meio segundo, logo depois do
+// "pegou" daqui, e cancelam o toque (`pointercancel`): a peça apagava e voltava, e nada se movia. Foi
+// o "arrastar não funciona" no iPhone — o teste anterior rodou no Chromium com toque simulado, que
+// não tem esses gestos. Por isso: `draggable` só com mouse, e as peças levam `[data-drag-key]`, que
+// o index.css usa pra desligar o menu de imagem e a seleção de texto.
 
 /** Quanto o dedo precisa ficar parado pra "pegar" o item. */
 const ESPERA_MS = 320;
@@ -33,7 +42,13 @@ export interface PressDrag {
   itemProps: (key: string, movable: boolean) => {
     'data-drag-key': string;
     onPointerDown?: (e: ReactPointerEvent) => void;
+    onContextMenu?: (e: ReactMouseEvent) => void;
   };
+  /**
+   * Se o drag-and-drop NATIVO pode ficar ligado (`draggable`). Só com mouse/caneta: em tela de
+   * toque o gesto nativo do sistema compete com este e cancela o arraste (ver o topo do arquivo).
+   */
+  arrasteNativo: boolean;
   /** A peça que está na mão agora (ou null). */
   pegou: string | null;
   /** A peça sob o dedo agora (ou null). */
@@ -46,6 +61,7 @@ export interface PressDrag {
 }
 
 export function usePressDrag(onDrop: (de: string, para: string) => void): PressDrag {
+  const arrasteNativo = useMediaQuery('(hover: hover) and (pointer: fine)');
   const [pegou, setPegou] = useState<string | null>(null);
   const [sobre, setSobre] = useState<string | null>(null);
 
@@ -143,6 +159,11 @@ export function usePressDrag(onDrop: (de: string, para: string) => void): PressD
                 navigator.vibrate?.(10);
               }, ESPERA_MS);
             },
+            // No Android, segurar o dedo dispara o menu de contexto. Só é engolido com um toque
+            // em andamento: o clique direito do mouse continua abrindo o menu normal.
+            onContextMenu: (e: ReactMouseEvent) => {
+              if (inicio.current || pegouRef.current) e.preventDefault();
+            },
           }
         : {}),
     }),
@@ -155,5 +176,5 @@ export function usePressDrag(onDrop: (de: string, para: string) => void): PressD
     return true;
   }, []);
 
-  return { containerRef, itemProps, pegou, sobre, consumiuClique };
+  return { containerRef, itemProps, arrasteNativo, pegou, sobre, consumiuClique };
 }

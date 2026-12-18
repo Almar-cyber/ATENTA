@@ -147,3 +147,20 @@
 @media (prefers-reduced-motion: no-preference) {
   .animate-float { animation: atenta-float 6s ease-in-out infinite; }
 }
+
+/* Peças arrastáveis por toque (usePressDrag marca cada uma com data-drag-key).
+   Segurar o dedo é o gesto de PEGAR a peça, e o celular tem três usos próprios pra ele que cancelam
+   o toque no meio: o menu de salvar/copiar da imagem (iPhone), o arraste da imagem como arquivo, e
+   a seleção de texto. Desligados aqui, só nas peças — o resto da página segue igual.
+   A imagem e o vídeo deixam de receber o toque, que cai na própria peça: é nela que mora o gesto,
+   e nenhuma dessas mídias é clicável por si (as ações são botões à parte). */
+[data-drag-key] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+[data-drag-key] img,
+[data-drag-key] video {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}

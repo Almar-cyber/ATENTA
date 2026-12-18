@@ -221,6 +221,13 @@ pontinho, a borda-esquerda de chips/tiles, o avatar do preview) — nunca como c
   destino sob o dedo precisam de **estado visual** (não há imagem de arraste no toque), e o clique
   que o navegador dispara ao soltar precisa ser engolido (`consumiuClique`), senão terminar um
   arraste abre o detalhe da peça.
+  **No toque, `draggable` fica DESLIGADO** — passe `draggable: toque.arrasteNativo`, nunca `true`.
+  O iPhone tem gestos próprios pro mesmo segurar: num elemento `draggable` ele levanta a peça pro
+  arraste do sistema, e numa imagem abre o menu de salvar/copiar. Os dois chegam logo depois do
+  "pegou" e cancelam o toque (`pointercancel`) — a peça apagava, voltava, e nada se movia. O
+  `[data-drag-key]` que o hook põe em cada peça é o que o `index.css` usa pra desligar o menu da
+  imagem e a seleção de texto, e pra a `<img>`/`<video>` de dentro não receber o toque. Teste em
+  Chromium com toque simulado **não pega isso**: ele não tem esses gestos.
 - **`useMediaUrl`** (`src/lib/useMediaUrl.ts`): resolve um `QueuedMedia` pra URL exibível (object
   URL pro `File` ainda não enviado, com revoke no cleanup; `public_url` pro que já foi upload).
   Compartilhado por `PostPreview` e `MediaQueueGrid` — não duplicar essa lógica.

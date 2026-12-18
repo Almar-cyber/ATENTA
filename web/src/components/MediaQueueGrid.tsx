@@ -177,7 +177,7 @@ export function MediaQueueGrid({
           index={idx}
           dragProps={{
             ...toque.itemProps(item.key, true),
-            draggable: true,
+            draggable: toque.arrasteNativo,
             onDragStart: () => (dragKey.current = item.key),
             onDragOver: (e: React.DragEvent) => e.preventDefault(),
             onDrop: () => handleDrop(item.key),
