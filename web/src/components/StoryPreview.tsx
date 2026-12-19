@@ -36,8 +36,8 @@ const SEGURAR_MS = 200;
 /** Largura do quadro: 9:16 dentro do teto de ~340px de altura que todo preview respeita. */
 const LARGURA = 191;
 /** Faixas cobertas pela interface, em fração de 1920. */
-const FAIXA_TOPO = 250 / 1920;
-const FAIXA_BASE = 340 / 1920;
+export const FAIXA_TOPO = 250 / 1920;
+export const FAIXA_BASE = 340 / 1920;
 
 export function StoryPreview({
   platform,
@@ -316,7 +316,7 @@ export function StoryPreview({
   );
 }
 
-function FaixaCoberta({ lado, fracao }: { lado: 'topo' | 'base'; fracao: number }) {
+export function FaixaCoberta({ lado, fracao }: { lado: 'topo' | 'base'; fracao: number }) {
   return (
     <div
       className={`pointer-events-none absolute inset-x-0 grid place-items-center ${lado === 'topo' ? 'top-0 border-b' : 'bottom-0 border-t'} border-dashed border-white/80`}

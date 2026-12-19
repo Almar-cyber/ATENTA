@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, DragEvent, ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
-import { AlertTriangle, Crop, ImagePlus, ScanLine, StickyNote, X } from 'lucide-react';
+import { AlertTriangle, Crop, ImagePlus, LayoutGrid, ScanLine, StickyNote, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -14,13 +14,15 @@ import { fmtQuando, localToIso } from '@/lib/format';
 import { readMediaMetadata } from '@/lib/mediaMetadata';
 import { ALLOWED_MIME_TYPES, isVideoMime } from '@/lib/platforms';
 import { STORY_GAP_MINUTES, atalhosDeQuando, criarSequenciaDeStories, horaLocal, problemaDoStory, subirFila } from '@/lib/stories';
-import { eh916, fotoInteira, prepararFoto } from '@/lib/storyImage';
+import { STORY_H, STORY_W, eh916, fotoInteira, prepararFoto } from '@/lib/storyImage';
 import type { ProgressoUpload } from '@/lib/stories';
 import type { QueuedMedia } from '@/lib/types';
 import type { MediaMetadata } from '@/lib/mediaMetadata';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { useMediaUrl, videoPosterUrl } from '@/lib/useMediaUrl';
 import { usePressDrag } from '@/lib/usePressDrag';
+import { CollageDialog } from './CollageDialog';
+import type { EstadoColagem, FotoColagem } from './CollageDialog';
 import { MediaCropDialog } from './MediaCropDialog';
 import { SchedulePicker } from './SchedulePicker';
 import { StoryPreview } from './StoryPreview';
@@ -86,6 +88,10 @@ export function StoryComposer() {
   const [origens, setOrigens] = useState<Record<string, { file: File } & MediaMetadata>>({});
   // Quem a pessoa recortou pra preencher a tela, em vez de deixar inteira com o fundo.
   const [recortados, setRecortados] = useState<Record<string, boolean>>({});
+  // Quadros que são colagem, com o que basta pra reabri-la (as fotos, como estavam, e o layout).
+  const [colagens, setColagens] = useState<Record<string, EstadoColagem>>({});
+  // O editor de colagem aberto: `key` do quadro que se edita, ou nulo pra uma colagem nova.
+  const [colando, setColando] = useState<{ key: string | null; disponiveis: FotoColagem[] } | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const notaRef = useRef<HTMLTextAreaElement>(null);
@@ -133,6 +139,8 @@ export function StoryComposer() {
     setFolha(null);
     setRecortando(null);
     setDescartar(false);
+    setColagens({});
+    setColando(null);
   }
 
   function fecharDeVez() {
@@ -175,31 +183,34 @@ export function StoryComposer() {
     }
 
     // O resto chega depois: o editor abre na hora, sem esperar ler cada vídeo nem montar cada foto.
-    // As medidas acendem o vídeo longo demais; a foto fora de 9:16 (ou PNG) é trocada pela versão
-    // que vai subir, montada como o app mostra (ver storyImage).
-    await Promise.all(
-      novos.map(async (n) => {
-        const original = n.file!;
-        const meta = await readMediaMetadata(original);
-        let pronta: File | null = null;
-        try {
-          pronta = await prepararFoto(original, meta.width, meta.height);
-        } catch {
-          // Sem a montagem a foto sobe como veio; quem decide se ela serve é o servidor.
-        }
-        if (!pronta) {
-          trocar(n.key, meta);
-          return;
-        }
-        const metaPronta = await readMediaMetadata(pronta);
-        setOrigens((o) => ({ ...o, [n.key]: { file: original, ...meta } }));
-        trocar(n.key, { file: pronta, name: pronta.name, mime_type: pronta.type, ...metaPronta });
-      })
-    );
+    await Promise.all(novos.map(preparar));
+  }
+
+  // As medidas acendem o vídeo longo demais; a foto fora de 9:16 (ou PNG) é trocada pela versão que
+  // vai subir, montada como o app mostra (ver storyImage).
+  async function preparar(n: QueuedMedia) {
+    const original = n.file!;
+    const meta = await readMediaMetadata(original);
+    let pronta: File | null = null;
+    try {
+      pronta = await prepararFoto(original, meta.width, meta.height);
+    } catch {
+      // Sem a montagem a foto sobe como veio; quem decide se ela serve é o servidor.
+    }
+    if (!pronta) {
+      trocar(n.key, meta);
+      return;
+    }
+    const metaPronta = await readMediaMetadata(pronta);
+    setOrigens((o) => ({ ...o, [n.key]: { file: original, ...meta } }));
+    trocar(n.key, { file: pronta, name: pronta.name, mime_type: pronta.type, ...metaPronta });
   }
 
   function trocar(key: string, mudanca: Partial<QueuedMedia>) {
-    setQuadros((q) => q.map((item) => (item.key === key ? { ...item, ...mudanca } : item)));
+    // Arquivo novo apaga o upload antigo: depois de um envio que falhou no meio, o quadro trazia o
+    // assetId da versão anterior, e a nova (recortada, remontada) nunca subiria.
+    const limpar = mudanca.file ? { assetId: undefined } : {};
+    setQuadros((q) => q.map((item) => (item.key === key ? { ...item, ...mudanca, ...limpar } : item)));
   }
 
   function acrescentar() {
@@ -257,6 +268,84 @@ export function StoryComposer() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  // ---- Colagem. As fotos entram na ordem da fita; as que o layout usa saem da fita e viram um
+  // quadro só, no lugar da primeira delas. Desfazer (Separar) devolve cada uma ao seu lugar.
+  async function abrirColagem() {
+    if (atual && colagens[atual.key]) {
+      setColando({ key: atual.key, disponiveis: [] });
+      return;
+    }
+    const fotos = quadros.filter((q) => q.file && !isVideoMime(q.mime_type) && !colagens[q.key]);
+    const disponiveis = await Promise.all(
+      fotos.map(async (q): Promise<FotoColagem> => {
+        // A foto como veio da galeria: a montada em 9:16 já tem o degradê, e a recortada perdeu as bordas.
+        const origem = origens[q.key];
+        const file = origem?.file ?? q.file!;
+        let width = origem ? origem.width : q.width;
+        let height = origem ? origem.height : q.height;
+        if (!width || !height) ({ width, height } = await readMediaMetadata(file));
+        return { id: q.key, file, width: width ?? 0, height: height ?? 0, quadro: q };
+      })
+    );
+    setColando({ key: null, disponiveis: disponiveis.filter((f) => f.width && f.height) });
+  }
+
+  // Fotos que saem de uma colagem voltam a ser quadros. As que vieram da fita voltam como eram; as
+  // escolhidas dentro da colagem nascem agora e passam pela mesma montagem de qualquer foto nova.
+  function restaurar(fotos: FotoColagem[]): QueuedMedia[] {
+    const quadrosDeVolta = fotos.map(
+      (f): QueuedMedia =>
+        f.quadro ?? { key: crypto.randomUUID(), file: f.file, name: f.file.name, mime_type: f.file.type, width: f.width, height: f.height }
+    );
+    for (const q of quadrosDeVolta) {
+      // Pronto é quem já foi trocado pela versão montada. Sem isso (foto nova, ou levada pra colagem
+      // antes de a montagem terminar), monta de novo.
+      const origem = origens[q.key];
+      if (!origem || q.file === origem.file) void preparar(q);
+    }
+    return quadrosDeVolta;
+  }
+
+  function aplicarColagem(estado: EstadoColagem, arquivo: File, sobras: FotoColagem[]) {
+    if (!colando) return;
+    const montado = { file: arquivo, name: arquivo.name, mime_type: arquivo.type, width: STORY_W, height: STORY_H, assetId: undefined };
+    if (colando.key) {
+      const key = colando.key;
+      const i = quadros.findIndex((q) => q.key === key);
+      if (i !== -1) {
+        // Quem saiu da colagem (layout menor, foto trocada) volta logo depois dela, em vez de sumir.
+        const prox = quadros.slice();
+        prox.splice(i, 1, { ...quadros[i], ...montado }, ...restaurar(sobras));
+        setQuadros(prox);
+        ir(i);
+      }
+      setColagens((m) => ({ ...m, [key]: estado }));
+    } else {
+      const key = crypto.randomUUID();
+      const usados = new Set(estado.fotos.flatMap((f) => (f.quadro ? [f.quadro.key] : [])));
+      const primeiro = quadros.findIndex((q) => usados.has(q.key));
+      const ate = primeiro === -1 ? sel + 1 : primeiro;
+      const pos = quadros.slice(0, ate).filter((q) => !usados.has(q.key)).length;
+      const prox = quadros.filter((q) => !usados.has(q.key));
+      prox.splice(pos, 0, { key, ...montado });
+      setQuadros(prox);
+      setColagens((m) => ({ ...m, [key]: estado }));
+      ir(pos);
+    }
+    setColando(null);
+  }
+
+  function separarColagem(key: string) {
+    const estado = colagens[key];
+    const i = quadros.findIndex((q) => q.key === key);
+    if (!estado || i === -1) return;
+    const prox = quadros.slice();
+    prox.splice(i, 1, ...restaurar(estado.fotos));
+    setQuadros(prox);
+    setColagens(({ [key]: _, ...resto }) => resto);
+    ir(i);
   }
 
   async function enviar(rascunho: boolean) {
@@ -323,6 +412,8 @@ export function StoryComposer() {
   }, [folha]);
 
   const n = quadros.length;
+  const ehColagem = !!(atual && colagens[atual.key]);
+  const fotosLivres = quadros.filter((q) => !isVideoMime(q.mime_type) && !colagens[q.key]).length;
   const rotuloEnviar = progresso
     ? `Enviando ${progresso.total > 1 ? `${progresso.atual} de ${progresso.total} · ` : ''}${Math.round(progresso.fracao * 100)}%`
     : enviando
@@ -436,7 +527,17 @@ export function StoryComposer() {
         icone={Crop}
         desligada={!atual || isVideoMime(atual.mime_type)}
         motivo="Vídeo não dá pra enquadrar aqui"
-        onClick={() => atual && setRecortando(atual.key)}
+        // Numa colagem, enquadrar é dentro de cada caixa: abre o editor dela.
+        onClick={() => atual && (ehColagem ? abrirColagem() : setRecortando(atual.key))}
+      />
+      <Ferramenta
+        sobreFoto={!largo}
+        rotulo="Colagem"
+        icone={LayoutGrid}
+        ativa={ehColagem}
+        desligada={!ehColagem && !fotosLivres}
+        motivo="Colagem é só de foto"
+        onClick={abrirColagem}
       />
       <Ferramenta
         sobreFoto={!largo}
@@ -500,6 +601,7 @@ export function StoryComposer() {
   );
 
   const avisoDoQuadro = atual && problemaDoStory(atual);
+  const colagemAtual = atual ? colagens[atual.key] : undefined;
   const origemAtual = atual ? origens[atual.key] : undefined;
   // "Fora de 9:16" se mede na foto como veio: a que vai subir já foi montada em 9:16.
   const fotoFora = !!origemAtual && !eh916(origemAtual.width, origemAtual.height);
@@ -591,13 +693,33 @@ export function StoryComposer() {
                   {/* No celular as ferramentas ficam sobre a prévia, como no app; abaixo do
                       botão de pausar, que mora no canto de cima. */}
                   {!largo && <div className="absolute right-2 top-16 flex flex-col gap-3">{ferramentas}</div>}
-                  {atual && (avisoDoQuadro || fotoFora || videoFora) && (
+                  {atual && (avisoDoQuadro || colagemAtual || fotoFora || videoFora) && (
                     <div className="absolute inset-x-2 bottom-3 flex justify-center">
                       {avisoDoQuadro ? (
                         <p className="flex items-center gap-1.5 rounded-lg bg-destructive px-2.5 py-1.5 text-xs font-medium text-white">
                           <AlertTriangle className="size-3.5 shrink-0" />
                           {avisoDoQuadro}
                         </p>
+                      ) : colagemAtual ? (
+                        // Separar é a saída da colagem (nada de beco sem saída): cada foto volta a
+                        // ser um Story, no lugar em que a colagem estava.
+                        <div className="flex items-center gap-1 whitespace-nowrap rounded-lg bg-black/65 py-1 pl-2.5 pr-1 text-xs backdrop-blur-sm">
+                          <span className="mr-1">Colagem de {colagemAtual.fotos.length} fotos</span>
+                          <button
+                            type="button"
+                            onClick={abrirColagem}
+                            className="rounded-md bg-primary px-2 py-1 font-semibold text-primary-foreground"
+                          >
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => separarColagem(atual.key)}
+                            className="rounded-md px-2 py-1 font-semibold hover:bg-white/15"
+                          >
+                            Separar
+                          </button>
+                        </div>
                       ) : fotoFora ? (
                         // Como o app: a foto entra inteira, e preencher a tela é escolha — lá é
                         // pinçar, aqui é o Enquadrar. O botão faz o que o texto oferece.
@@ -704,6 +826,15 @@ export function StoryComposer() {
         onCancel={() => setRecortando(null)}
         onDone={(f) => recortando && aplicarRecorte(recortando, f)}
       />
+
+      {colando && (
+        <CollageDialog
+          inicial={colando.key ? (colagens[colando.key] ?? null) : null}
+          disponiveis={colando.disponiveis}
+          onCancelar={() => setColando(null)}
+          onPronto={aplicarColagem}
+        />
+      )}
 
       <SchedulePicker
         open={escolhendoHora}
