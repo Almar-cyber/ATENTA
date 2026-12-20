@@ -142,11 +142,9 @@ export function IdeaSidebar({
 
   return (
     <div className={className}>
-      <div className="mb-2 flex items-baseline gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Ideias</h3>
-        {ideias.length > 0 && <span className="text-xs tabular-nums text-muted-foreground">{ideias.length}</span>}
-      </div>
-
+      {/* Sem título próprio: quem monta a lista é que a nomeia (a aba "Ideias" do perfil no
+          celular, o cabeçalho do card ao lado no desktop), e um segundo "Ideias" aqui dentro só
+          repetiria o rótulo que está logo acima. */}
       {/* Campo rápido: escrever e dar Enter é o gesto inteiro. Qualquer coisa a mais (escolher
           conta, data, formato) já é o compositor, e é justamente o que trava o "ir anotando". A
           ideia nasce sem pilar — marcar é um passo depois, no card, onde dá pra ver as opções. */}

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AlertTriangle, ImageIcon, Layers, PenLine } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Post, Target } from '@/lib/types';
-import { PLATFORM_LABELS, STATUS_META, findFormat, isVideoMime } from '@/lib/platforms';
+import { PLATFORM_LABELS, statusMetaDe, findFormat, isVideoMime } from '@/lib/platforms';
 import { fmtDateTime } from '@/lib/format';
 import { videoPosterUrl } from '@/lib/useMediaUrl';
 import { Badge } from '@/components/ui/badge';
@@ -29,7 +29,7 @@ export function PostHoverCard({ post, target, children }: { post: Post; target: 
   const video = isVideoMime(media?.mime_type);
   const format = findFormat(target.platform, target.options?.format as string | undefined);
   const aspect = SHAPE_ASPECT[format?.shape ?? 'square'];
-  const status = STATUS_META[target.status];
+  const status = statusMetaDe(target);
   const caption = target.caption_override ?? post.body ?? '';
   const heading = post.title || caption;
 

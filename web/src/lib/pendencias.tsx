@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { AlertTriangle, CalendarClock, Clock, FileText, FlaskConical, Link2, RotateCcw } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Clock, FileText, FlaskConical, Link2, RotateCcw, Smartphone } from 'lucide-react';
 import type { Summary } from './api';
 import type { Platform } from './types';
 import { PLATFORM_LABELS } from './platforms';
@@ -28,6 +28,12 @@ export interface Pendencia {
   /** Vermelho em vez de roxo: reservado pro que já deu errado, não pro que só está parado. É
    *  também o que decide se o sino liga o pontinho — ver NotificationsBell. */
   grave?: boolean;
+  /**
+   * Liga o sino SEM ser vermelho: nada quebrou, mas a hora é agora. Existe pro Story do "eu posto
+   * no app", cujo único aviso é o sino e o Painel — se ele não acendesse o ponto, o aviso não
+   * existiria. Separado de `grave` porque pintar de vermelho diria "deu errado", e não deu.
+   */
+  chama?: boolean;
   destino: PainelDestino;
 }
 
@@ -65,6 +71,27 @@ export function construirPendencias(
   if (!summary) return [];
   const out: Pendencia[] = [];
   const s = summary.por_status;
+
+  // Story do "eu posto no app" com a hora chegando. PRIMEIRO da lista, à frente até das falhas: é a
+  // única pendência com relógio em minutos — a falha espera igual se você olhar agora ou daqui a
+  // dez, o Story marcado pras 18h não. E abre o post, não a Agenda: é lá que estão o arquivo pra
+  // compartilhar, a nota e o "Já postei".
+  const stories = summary.atencao.stories_para_postar ?? 0;
+  if (stories > 0 && summary.story_a_postar) {
+    out.push({
+      id: 'stories-para-postar',
+      quantidade: stories,
+      titulo: plural(stories, 'Story pra postar no app', 'Stories pra postar no app'),
+      detalhe: 'chegou a hora',
+      icone: <Smartphone className="size-4" />,
+      chama: true,
+      destino: {
+        tipo: 'post',
+        post_id: summary.story_a_postar.post_id,
+        target_id: summary.story_a_postar.target_id,
+      },
+    });
+  }
 
   // Os textos são curtos de propósito: no card quadrado do Painel o rótulo tem duas linhas, não
   // uma faixa inteira, e a contagem já é dita pelo número grande — repeti-la na frase seria dizer

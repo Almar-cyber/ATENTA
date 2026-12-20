@@ -5,7 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { MoreHorizontal } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import type { Post, Target } from '@/lib/types';
-import { PLATFORM_LABELS, STATUS_META, igFormatOf, igTrialOf } from '@/lib/platforms';
+import { PLATFORM_LABELS, statusMetaDe, igFormatOf, igTrialOf } from '@/lib/platforms';
 import { fmtDateTime } from '@/lib/format';
 import { cancelTarget, deleteTarget, queueTarget, reactivateTarget } from '@/lib/api';
 import { requestPrefill, requestEdit } from '@/lib/composer-bus';
@@ -13,6 +13,7 @@ import { useScheduler } from '@/store';
 import { PostPreview } from './PostPreview';
 import { PlatformAvatar } from './PlatformAvatar';
 import { InlineAlert } from '@/components/ui/inline-alert';
+import { esperaPostarNoApp, PostarNoApp, proximoParaPostar } from './PostarNoApp';
 
 export interface DialogSelection {
   post: Post;
@@ -24,16 +25,41 @@ export interface DialogSelection {
 const EDITABLE = new Set<Target['status']>(['draft', 'queued', 'canceled', 'failed']);
 const REVIVABLE = new Set<Target['status']>(['canceled', 'failed', 'ambiguous']);
 
-export function PostDialog({ selection, onClose }: { selection: DialogSelection | null; onClose: () => void }) {
-  const { reload } = useScheduler();
+export function PostDialog({
+  selection,
+  onClose,
+  onTrocar,
+}: {
+  selection: DialogSelection | null;
+  onClose: () => void;
+  /** Troca o post aberto sem fechar o modal — é o "agora o próximo" de uma sequência de Stories. */
+  onTrocar?: (s: DialogSelection) => void;
+}) {
+  const { reload, posts } = useScheduler();
   const open = selection !== null;
   const post = selection?.post;
   const target = selection?.target;
-  const status = target ? STATUS_META[target.status] : null;
+  const status = target ? statusMetaDe(target) : null;
   // Same status logic as the server's PATCH guard — never show an edit affordance for a post
   // the server would reject anyway (one target past 'queued' locks the whole post).
   const canEdit = post ? post.targets.every((t) => EDITABLE.has(t.status)) : false;
   const revivable = target ? REVIVABLE.has(target.status) : false;
+
+  // Story do "eu posto no app": marcou, e se outro já espera (o próximo quadro da sequência, ou um
+  // cuja hora chegou), o modal passa pra ele em vez de fechar. Postar cinco Stories não pode custar
+  // cinco voltas ao Painel.
+  async function aposPostar() {
+    if (!target) return;
+    const proximo = proximoParaPostar(posts, target);
+    if (proximo && onTrocar) {
+      toast.success('Marcado como postado. Agora o próximo.');
+      onTrocar(proximo);
+    } else {
+      toast.success('Marcado como postado.');
+      onClose();
+    }
+    await reload();
+  }
 
   async function act(fn: () => Promise<unknown>, ok: string) {
     try {
@@ -74,9 +100,18 @@ export function PostDialog({ selection, onClose }: { selection: DialogSelection 
                   <div className="mt-0.5">{fmtDateTime(post.scheduled_for)}</div>
                 </div>
 
-                {(target.caption_override ?? post.body) && (
+                {/* `key`: ao passar pro próximo Story, o painel recomeça (outro arquivo a buscar). A
+                    nota vai DENTRO dele, perto do "Copiar" — fora, ela apareceria duas vezes. */}
+                {esperaPostarNoApp(target) && (
+                  <PostarNoApp key={target.id} post={post} target={target} onPostado={aposPostar} />
+                )}
+
+                {!esperaPostarNoApp(target) && (target.caption_override ?? post.body) && (
                   <div className="text-sm">
-                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Legenda</div>
+                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {/* Story não tem legenda: o que se escreveu ali é nota privada (ver PostComposer). */}
+                      {target.platform === 'instagram' && igFormatOf(target.options) === 'story' ? 'Nota pra você' : 'Legenda'}
+                    </div>
                     <p className="mt-0.5 whitespace-pre-wrap break-words">{target.caption_override ?? post.body}</p>
                   </div>
                 )}
@@ -196,6 +231,7 @@ export function PostDialog({ selection, onClose }: { selection: DialogSelection 
                       public_url: m.public_url,
                     })),
                     format: igFormatOf(target.options),
+                    quando: post.scheduled_for,
                   }}
                 />
               </div>

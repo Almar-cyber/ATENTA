@@ -208,7 +208,7 @@ export async function importInstagram(account: Account, owner: string, env: Env)
   return gravar(posts, account, owner, env);
 }
 
-function mapearFormatoIg(tipo: string | undefined): string | null {
+export function mapearFormatoIg(tipo: string | undefined): string | null {
   if (tipo === 'VIDEO') return 'reel';
   if (tipo === 'CAROUSEL_ALBUM' || tipo === 'IMAGE') return 'post';
   return null;

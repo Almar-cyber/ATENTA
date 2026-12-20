@@ -736,7 +736,9 @@ function PlatformDetail({ platform, metrics, followerRows, thumbs }: { platform:
         <Comentaristas accountId={contasNestaRede.length === 1 ? contasNestaRede[0] : null} multiplasContas={contasNestaRede.length > 1} />
       )}
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      {/* `grid-cols-1` não é redundante: sem ele a coluna única do celular é `auto` e cresce até a
+          legenda inteira caber numa linha (o `truncate` não encolhe nada aí), e o card vazava da tela. */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {metrics.map((m) => (
           <PostCard key={m.target_id} m={m} isVideoNet={isVideoNet} thumb={m.external_post_id ? thumbs[m.external_post_id] : undefined} />
         ))}

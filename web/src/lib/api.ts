@@ -90,6 +90,8 @@ export interface ProximoPost {
   scheduled_for: string;
   titulo: string | null;
   formato: string | null;
+  /** Story do "eu posto no app": sai pela sua mão, não pelo poller. */
+  voce_posta: boolean;
   media: Media | null;
 }
 
@@ -124,10 +126,18 @@ export interface Summary {
      * zerar. Ver `TESTE_DECISAO_*` em `src/api.ts`.
      */
     testes_para_decidir: number;
+    /**
+     * Stories do "eu posto no app" cuja hora chegou. O poller nunca os publica — o aviso É o que
+     * acontece na hora marcada, e eles só saem da conta com "Já postei" ou cancelando. Não entram
+     * em `atrasados`: o atraso ali é da varredura, e aqui não há varredura nenhuma.
+     */
+    stories_para_postar: number;
   };
   proximos: ProximoPost[];
   /** O teste mais antigo esperando decisão — é nele que a pendência abre. */
   teste_a_decidir: { post_id: string; target_id: string } | null;
+  /** O Story mais cedo esperando você postar — numa sequência, o primeiro quadro. */
+  story_a_postar: { post_id: string; target_id: string } | null;
 }
 
 export function getSummary(): Promise<Summary> {
@@ -228,6 +238,11 @@ export interface CreatePostPayload {
   instagram_format?: string;
   /** 'MANUAL' | 'SS_PERFORMANCE' — publica o Reel como teste, só pra quem não segue a conta. */
   instagram_trial_graduation?: string;
+  /** Mesmo id em todos os posts de uma sequência de Stories: é o que faz o servidor publicar um
+   *  quadro só depois que o anterior saiu. */
+  instagram_story_sequence?: string;
+  /** Story do Instagram que você posta no app: o poller não publica, o sino avisa na hora. */
+  instagram_story_lembrete?: boolean;
   cover_media_id?: string;
   cover_timestamp_ms?: number;
   save_as?: 'draft';
@@ -370,10 +385,29 @@ export interface FeedItem {
   caption: string | null;
   published_at: string | null;
   is_video: boolean;
+  /** Reel no perfil (`media_product_type` da Meta) — é o que entra na aba Reels do Planejar. */
+  is_reel: boolean;
+  is_carousel: boolean;
 }
 
-// Feed real da conta (busca ao vivo na API da rede). Só Instagram e YouTube.
-export function getAccountFeed(accountId: string): Promise<{ items: FeedItem[]; error?: string }> {
+/**
+ * O cabeçalho do perfil do Instagram (foto, nome, bio, contagens), ao vivo como o feed. `null` =
+ * a Meta não respondeu: a tela mostra o que sabe da conta e segue, porque a grade não depende disso.
+ */
+export interface FeedProfile {
+  username: string | null;
+  name: string | null;
+  biography: string | null;
+  profile_picture_url: string | null;
+  followers_count: number | null;
+  follows_count: number | null;
+  media_count: number | null;
+}
+
+// Feed real da conta (busca ao vivo na API da rede). Só Instagram e YouTube; o perfil, só Instagram.
+export function getAccountFeed(
+  accountId: string
+): Promise<{ items: FeedItem[]; profile?: FeedProfile | null; error?: string }> {
   return req(`/api/feed/${accountId}`);
 }
 
@@ -434,6 +468,11 @@ export function deleteGridPreview(id: string): Promise<{ ok: true }> {
 
 export function cancelTarget(id: string): Promise<{ ok: true }> {
   return req(`/api/post-targets/${id}/cancel`, { method: 'POST' });
+}
+
+/** "Já postei": o Story que você ia postar no app saiu. Só vale pra destino marcado como lembrete. */
+export function marcarPostado(id: string): Promise<{ ok: true }> {
+  return req(`/api/post-targets/${id}/postei`, { method: 'POST' });
 }
 
 export function queueTarget(id: string): Promise<{ ok: true }> {

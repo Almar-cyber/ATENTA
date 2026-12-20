@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { BarChart3, CalendarDays, Check, CheckCircle2, Grid3x3, LayoutDashboard, Link2, LogOut, Menu, Plus, Smile } from 'lucide-react';
+import { BarChart3, CalendarDays, Check, CheckCircle2, CircleFadingPlus, Grid3x3, ImagePlus, LayoutDashboard, Link2, LogOut, Menu, Plus, Smile } from 'lucide-react';
 import { toast } from 'sonner';
 import { SchedulerProvider, useScheduler } from '@/store';
 import type { View } from '@/store';
@@ -18,7 +18,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { PostComposer } from '@/components/PostComposer';
-import { onConnectRequest } from '@/lib/composer-bus';
+import { StoryComposer } from '@/components/StoryComposer';
+import { onConnectRequest, requestStory } from '@/lib/composer-bus';
 import { PlatformAvatar } from '@/components/PlatformAvatar';
 import { NotificationsBell } from '@/components/NotificationsBell';
 import { ListView } from '@/components/ListView';
@@ -31,6 +32,7 @@ import type { PainelDestino } from '@/lib/pendencias';
 import { ConnectionsView } from '@/components/ConnectionsView';
 import { FilterMenu } from '@/components/FilterMenu';
 import { PostDialog } from '@/components/PostDialog';
+import { InstagramAusenteDialog, lerMotivoSemInstagram, type MotivoSemInstagram } from '@/components/InstagramAusenteDialog';
 import { AuthView } from '@/components/AuthView';
 import { useSession, signOut, type SessionUser } from '@/lib/auth';
 import { AvatarUsuario } from '@/components/AvatarUsuario';
@@ -217,10 +219,34 @@ function Header({
             + conta caberem ao lado do wordmark, e a fileira de cima quebrava em duas. Ícone-só
             (44px, do tamanho do sino/conta ao lado) devolve tudo pra uma fileira só — o rótulo some
             porque "+" já é o símbolo universal de criar, sem precisar de explicação ao lado. */}
-        <Button size="lg" onClick={onNewPost} aria-label="Novo post" className="px-3 sm:px-6">
-          <Plus className="size-4" />
-          <span className="hidden sm:inline">Novo post</span>
-        </Button>
+        {/* O "+" abre o criar, como no app: Post (o compositor, com todas as redes) ou Story, que
+            vai direto pra galeria no mesmo toque (ver StoryComposer). O menu custa um toque a mais
+            no post, e foi o preço aceito: no Story ele economiza quatro. */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="lg" aria-label="Criar" className="px-3 sm:px-6">
+              <Plus className="size-4" />
+              <span className="hidden sm:inline">Criar</span>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-60">
+            <DropdownMenuItem onSelect={onNewPost}>
+              <ImagePlus className="size-4" />
+              <span className="flex flex-col">
+                <span className="font-medium">Post</span>
+                <span className="text-xs text-muted-foreground">Feed, Reel e as outras redes</span>
+              </span>
+            </DropdownMenuItem>
+            {/* Síncrono dentro do toque: é o que deixa a galeria abrir (ver composer-bus). */}
+            <DropdownMenuItem onSelect={() => requestStory()}>
+              <CircleFadingPlus className="size-4" />
+              <span className="flex flex-col">
+                <span className="font-medium">Story</span>
+                <span className="text-xs text-muted-foreground">Instagram</span>
+              </span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         {/* Num app multi-conta, saber EM QUAL conta você está deixou de ser detalhe: o mesmo
             navegador pode ter entrado com outro e-mail. Por isso o e-mail aparece no menu, e não
             só um botão "Sair" solto. O menu também afasta o Sair do CTA primário ao lado. */}
@@ -332,6 +358,7 @@ function Dashboard({
   const [selection, setSelection] = useState<DialogSelection | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [justConnected, setJustConnected] = useState(false);
+  const [instagramAusente, setInstagramAusente] = useState<MotivoSemInstagram | null>(null);
 
   const openComposer = useCallback(() => setComposerOpen(true), []);
   const closeComposer = useCallback(() => setComposerOpen(false), []);
@@ -354,7 +381,11 @@ function Dashboard({
     const err = params.get('connect_error');
     if (connected) {
       setScreen('connections');
-      setJustConnected(true);
+      // Na Meta, a Página pode entrar sem o Instagram. Nesse caso o modal verde de "sucesso" era
+      // justamente o que escondia o problema: a pessoa ia conectar o Instagram e ele não aparecia.
+      const semInstagram = connected === 'meta' ? lerMotivoSemInstagram(params.get('instagram')) : null;
+      if (semInstagram) setInstagramAusente(semInstagram);
+      else setJustConnected(true);
       reload().catch(() => {});
     } else if (err) {
       setScreen('connections');
@@ -438,7 +469,9 @@ function Dashboard({
         onSignedOut={onSignedOut}
         onProfileChanged={onProfileChanged}
       />
-      <main className="min-h-0 flex-1 px-3 pb-3 pt-2 sm:px-6 sm:pb-6">
+      {/* No Planejar o celular perde o recuo: o perfil ocupa a tela de ponta a ponta, como o
+          próprio app do Instagram. Do `sm` pra cima ele volta a ser um card com moldura. */}
+      <main className={`min-h-0 flex-1 px-3 pb-3 pt-2 sm:px-6 sm:pb-6 ${screen === 'planner' ? 'max-sm:px-0 max-sm:pb-0' : ''}`}>
         {screen === 'home' ? (
           <HomeView onIr={irPara} onAbrirPost={abrirPost} />
         ) : screen === 'connections' ? (
@@ -494,6 +527,10 @@ function Dashboard({
         <PostComposer aberto={composerOpen} onRequestOpen={openComposer} onDone={closeComposer} />
       </ComposerModal>
 
+      {/* Sempre montado, pelo mesmo motivo do compositor: quem pede um Story (o "+" e a foto do
+          perfil) fala com ele pelo barramento, e ele precisa estar vivo pra abrir a galeria no toque. */}
+      <StoryComposer />
+
       <Dialog open={justConnected} onOpenChange={(v) => !v && setJustConnected(false)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader className="items-center gap-3 text-center">
@@ -518,7 +555,9 @@ function Dashboard({
         </DialogContent>
       </Dialog>
 
-      <PostDialog selection={selection} onClose={() => setSelection(null)} />
+      <InstagramAusenteDialog motivo={instagramAusente} onClose={() => setInstagramAusente(null)} />
+
+      <PostDialog selection={selection} onClose={() => setSelection(null)} onTrocar={setSelection} />
     </div>
   );
 }
