@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, DragEvent, ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
-import { AlertTriangle, Crop, ImagePlus, LayoutGrid, ScanLine, StickyNote, X } from 'lucide-react';
+import { AlertTriangle, Crop, ImagePlus, LayoutPanelLeft, ScanLine, StickyNote, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -532,11 +532,12 @@ export function StoryComposer() {
       />
       <Ferramenta
         sobreFoto={!largo}
-        rotulo="Colagem"
-        icone={LayoutGrid}
+        // "Layout", com o ícone do app: é o nome que quem usa o Instagram procura (ver lib/colagem).
+        rotulo="Layout"
+        icone={LayoutPanelLeft}
         ativa={ehColagem}
         desligada={!ehColagem && !fotosLivres}
-        motivo="Colagem é só de foto"
+        motivo="Layout é só de foto"
         onClick={abrirColagem}
       />
       <Ferramenta
@@ -704,7 +705,7 @@ export function StoryComposer() {
                         // Separar é a saída da colagem (nada de beco sem saída): cada foto volta a
                         // ser um Story, no lugar em que a colagem estava.
                         <div className="flex items-center gap-1 whitespace-nowrap rounded-lg bg-black/65 py-1 pl-2.5 pr-1 text-xs backdrop-blur-sm">
-                          <span className="mr-1">Colagem de {colagemAtual.fotos.length} fotos</span>
+                          <span className="mr-1">Layout de {colagemAtual.fotos.length} fotos</span>
                           <button
                             type="button"
                             onClick={abrirColagem}

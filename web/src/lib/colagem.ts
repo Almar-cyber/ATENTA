@@ -1,9 +1,14 @@
-// Colagem: várias fotos num Story só, montadas em 9:16 no navegador antes de subir.
+// Layout: várias fotos num Story só, montadas em 9:16 no navegador antes de subir.
 //
-// É o "Layout" da câmera de Story do app (grade de até 6 fotos), feito aqui pelo mesmo motivo da
-// foto inteira com degradê (ver storyImage): a API publica um arquivo por Story e não monta nada,
-// então o quadro sai pronto daqui e a prévia mostra exatamente o que sobe. Só foto — juntar vídeos
-// exigiria gerar um vídeo novo no navegador, e isso ainda não é confiável no iPhone.
+// É o "Layout" da câmera de Story do app (grade de até 6 fotos), e se chama assim aqui pelo mesmo
+// motivo: quem já usa o Instagram reconhece a ferramenta pelo nome, pelo ícone e pelos modelos. O
+// nome "Colagem" ficou de fora de propósito — no app, Colagem é OUTRA ferramenta (animada, 5+ fotos),
+// e quem a conhece esperaria aquilo. O código guarda o nome antigo (colagem.ts, CollageDialog).
+//
+// Montado aqui pelo mesmo motivo da foto inteira com degradê (ver storyImage): a API publica um
+// arquivo por Story e não monta nada, então o quadro sai pronto daqui e a prévia mostra exatamente o
+// que sobe. Só foto — juntar vídeos exigiria gerar um vídeo novo no navegador, e isso ainda não é
+// confiável no iPhone.
 //
 // A geometria fica aqui, sem DOM, porque é ela que erra em silêncio: a mesma janela de recorte serve
 // pra desenhar a caixa no editor e pra montar o arquivo, e se as duas contas divergissem a prévia
@@ -11,8 +16,13 @@
 
 import { STORY_H, STORY_W } from './storyImage';
 
-/** Vão entre as caixas e nas bordas, em pixels do quadro 1080×1920. É onde o fundo aparece. */
-export const VAO = 24;
+/**
+ * A linha entre as fotos, em pixels do quadro 1080×1920. Como no app: as fotos vão até a borda do
+ * Story e só uma linha fina as separa — sem moldura em volta e sem escolha de cor de fundo, que o
+ * Layout do Instagram não tem.
+ */
+export const LINHA = 4;
+export const COR_DA_LINHA = '#ffffff';
 
 export interface Caixa {
   x: number;
@@ -22,39 +32,38 @@ export interface Caixa {
 }
 
 function grade(linhas: number, colunas: number): Caixa[] {
-  const w = (STORY_W - (colunas + 1) * VAO) / colunas;
-  const h = (STORY_H - (linhas + 1) * VAO) / linhas;
+  const w = (STORY_W - (colunas - 1) * LINHA) / colunas;
+  const h = (STORY_H - (linhas - 1) * LINHA) / linhas;
   const caixas: Caixa[] = [];
   for (let l = 0; l < linhas; l++) {
     for (let c = 0; c < colunas; c++) {
-      const x = Math.round(VAO + c * (w + VAO));
-      const y = Math.round(VAO + l * (h + VAO));
-      caixas.push({ x, y, w: Math.round(VAO + c * (w + VAO) + w) - x, h: Math.round(VAO + l * (h + VAO) + h) - y });
+      const x = Math.round(c * (w + LINHA));
+      const y = Math.round(l * (h + LINHA));
+      caixas.push({ x, y, w: Math.round(c * (w + LINHA) + w) - x, h: Math.round(l * (h + LINHA) + h) - y });
     }
   }
   return caixas;
 }
 
-// Uma grande em cima e duas embaixo: a de cima fica com pouco mais da metade da altura útil, que é
-// onde o olho cai primeiro num Story.
+/** Uma em cima, da largura toda, e duas embaixo — meio a meio na altura, como o ícone do app desenha. */
 function umEmCimaDoisEmbaixo(): Caixa[] {
-  const alturaTopo = 1100;
-  const yBase = VAO + alturaTopo + VAO;
-  const [esq, dir] = grade(1, 2);
-  return [
-    { x: VAO, y: VAO, w: STORY_W - 2 * VAO, h: alturaTopo },
-    { ...esq, y: yBase, h: STORY_H - VAO - yBase },
-    { ...dir, y: yBase, h: STORY_H - VAO - yBase },
-  ];
+  const [topo] = grade(2, 1);
+  const [, , esq, dir] = grade(2, 2);
+  return [topo, esq, dir];
 }
 
+/**
+ * Os modelos do Layout do app, NA ORDEM em que a paleta dele os mostra (duas colunas, lidas linha a
+ * linha): 4, 2 empilhadas, 3 em linhas, 1 + 2, 6, 2 lado a lado. Mesma ordem pra quem procura pela
+ * posição achar onde já sabe que está.
+ */
 export const LAYOUTS = [
+  { id: 'quatro', rotulo: '4 fotos, em grade', caixas: grade(2, 2) },
   { id: 'dupla', rotulo: '2 fotos, uma em cima da outra', caixas: grade(2, 1) },
+  { id: 'linhas3', rotulo: '3 fotos, uma embaixo da outra', caixas: grade(3, 1) },
+  { id: 'um_dois', rotulo: '3 fotos, uma em cima e duas embaixo', caixas: umEmCimaDoisEmbaixo() },
+  { id: 'seis', rotulo: '6 fotos, em grade', caixas: grade(3, 2) },
   { id: 'lado', rotulo: '2 fotos, lado a lado', caixas: grade(1, 2) },
-  { id: 'linhas3', rotulo: '3 fotos em linhas', caixas: grade(3, 1) },
-  { id: 'um_dois', rotulo: '3 fotos, uma grande em cima', caixas: umEmCimaDoisEmbaixo() },
-  { id: 'quatro', rotulo: '4 fotos', caixas: grade(2, 2) },
-  { id: 'seis', rotulo: '6 fotos', caixas: grade(3, 2) },
 ] as const;
 
 export type LayoutId = (typeof LAYOUTS)[number]['id'];
@@ -66,29 +75,14 @@ export function caixasDe(layout: LayoutId): readonly Caixa[] {
 /**
  * O layout que abre o editor: o maior que as fotos escolhidas enchem sem sobrar caixa vazia. Com
  * cinco fotos abre o de quatro, e a quinta continua como Story separado — caixa vazia travaria o
- * "Usar esta colagem" até a pessoa achar outra foto. Com uma foto só abre o de duas, pra completar.
+ * "Usar este layout" até a pessoa achar outra foto. (O app abre sempre no de quatro, mas lá se
+ * começa pela câmera; aqui as fotos já foram escolhidas e o número delas diz o modelo.) Com uma foto só abre o de duas, pra completar.
  */
 export function layoutPadrao(fotos: number): LayoutId {
   if (fotos >= 6) return 'seis';
   if (fotos >= 4) return 'quatro';
   if (fotos === 3) return 'um_dois';
   return 'dupla';
-}
-
-// Fundo é cor de PIXEL da peça publicada, não cor de interface: por isso os hex estão aqui e não
-// num token do tema. São neutros de propósito — o fundo é moldura, e moldura colorida compete com
-// as fotos.
-export const FUNDOS = [
-  { id: 'branco', rotulo: 'Branco', cor: '#ffffff' },
-  { id: 'preto', rotulo: 'Preto', cor: '#141414' },
-  { id: 'areia', rotulo: 'Areia', cor: '#ebe1d1' },
-  { id: 'cinza', rotulo: 'Cinza', cor: '#d6d6d6' },
-] as const;
-
-export type FundoId = (typeof FUNDOS)[number]['id'];
-
-export function corDoFundo(fundo: FundoId): string {
-  return FUNDOS.find((f) => f.id === fundo)!.cor;
 }
 
 /**
@@ -162,16 +156,16 @@ export interface FotoDaColagem {
 export async function comporColagem(
   layout: LayoutId,
   fotos: readonly FotoDaColagem[],
-  ajustes: readonly Ajuste[],
-  fundo: FundoId
+  ajustes: readonly Ajuste[]
 ): Promise<File> {
   const caixas = caixasDe(layout);
   const canvas = document.createElement('canvas');
   canvas.width = STORY_W;
   canvas.height = STORY_H;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Este navegador não deixou montar a colagem.');
-  ctx.fillStyle = corDoFundo(fundo);
+  if (!ctx) throw new Error('Este navegador não deixou montar o layout.');
+  // O que não é caixa é linha.
+  ctx.fillStyle = COR_DA_LINHA;
   ctx.fillRect(0, 0, STORY_W, STORY_H);
   ctx.imageSmoothingQuality = 'high';
 
@@ -191,6 +185,6 @@ export async function comporColagem(
   }
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
-  if (!blob) throw new Error('Não deu pra gerar a colagem.');
-  return new File([blob], `colagem-${caixas.length}-fotos.jpg`, { type: 'image/jpeg' });
+  if (!blob) throw new Error('Não deu pra gerar o layout.');
+  return new File([blob], `layout-${caixas.length}-fotos.jpg`, { type: 'image/jpeg' });
 }

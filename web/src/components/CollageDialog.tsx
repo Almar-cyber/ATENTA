@@ -1,42 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowLeft, ArrowRight, ImagePlus, LayoutGrid, Plus, ScanLine } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ImagePlus, LayoutPanelLeft, Plus, ScanLine } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
 import {
   AJUSTE_PADRAO,
-  FUNDOS,
+  COR_DA_LINHA,
   LAYOUTS,
+  LINHA,
   ZOOM_MAX,
   arrastar,
   caixasDe,
   comporColagem,
-  corDoFundo,
   janela,
   layoutPadrao,
   prender,
 } from '@/lib/colagem';
-import type { Ajuste, Caixa, FotoDaColagem, FundoId, LayoutId } from '@/lib/colagem';
+import type { Ajuste, Caixa, FotoDaColagem, LayoutId } from '@/lib/colagem';
 import { readMediaMetadata } from '@/lib/mediaMetadata';
-import { STORY_W } from '@/lib/storyImage';
+import { STORY_H, STORY_W } from '@/lib/storyImage';
 import type { QueuedMedia } from '@/lib/types';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { FAIXA_BASE, FAIXA_TOPO, FaixaCoberta } from './StoryPreview';
 
-/** Uma foto que pode ir pra colagem. `quadro` é o Story de onde ela saiu, pra poder voltar a ser um. */
+/** Uma foto que pode ir pro layout. `quadro` é o Story de onde ela saiu, pra poder voltar a ser um. */
 export interface FotoColagem extends FotoDaColagem {
   id: string;
   quadro?: QueuedMedia;
 }
 
-/** O que basta pra reabrir a colagem do jeito que ficou: é guardado junto do quadro montado. */
+/** O que basta pra reabrir o layout do jeito que ficou: é guardado junto do quadro montado. */
 export interface EstadoColagem {
   layout: LayoutId;
   fotos: FotoColagem[];
   ajustes: Ajuste[];
-  fundo: FundoId;
 }
 
 interface Item {
@@ -51,7 +50,7 @@ const TOLERANCIA_PX = 6;
 const PASSO_TECLADO = 0.05;
 
 /**
- * Editor de colagem: várias fotos num Story só, no quadro 9:16 de verdade (com as faixas que o
+ * O Layout do Story (ver o porquê do nome em lib/colagem): várias fotos num Story só, no quadro 9:16 de verdade (com as faixas que o
  * Instagram cobre, se pedidas). Cada caixa enquadra por arrastar e aproxima pelo controle ou com
  * pinça; segurar e levar pra outra caixa troca as duas de lugar. Caixa vazia escolhe da galeria.
  *
@@ -66,12 +65,12 @@ export function CollageDialog({
   onCancelar,
   onPronto,
 }: {
-  /** Colagem que já existe (editar). Sem ela, começa do zero com `disponiveis`. */
+  /** Layout que já existe (editar). Sem ela, começa do zero com `disponiveis`. */
   inicial: EstadoColagem | null;
   /** As fotos do Story, na ordem da fita. */
   disponiveis: FotoColagem[];
   onCancelar: () => void;
-  /** `sobras`: fotos que estavam na colagem e saíram dela (layout menor, foto trocada). */
+  /** `sobras`: fotos que estavam no layout e saíram dele (modelo menor, foto trocada). */
   onPronto: (estado: EstadoColagem, arquivo: File, sobras: FotoColagem[]) => void;
 }) {
   const [layout, setLayout] = useState<LayoutId>(() => inicial?.layout ?? layoutPadrao(disponiveis.length));
@@ -80,7 +79,6 @@ export function CollageDialog({
       ? inicial.fotos.map((foto, i) => ({ foto, ajuste: inicial.ajustes[i] ?? AJUSTE_PADRAO }))
       : disponiveis.map((foto) => ({ foto, ajuste: AJUSTE_PADRAO }))
   );
-  const [fundo, setFundo] = useState<FundoId>(inicial?.fundo ?? 'branco');
   const [sel, setSel] = useState(0);
   const [zonas, setZonas] = useState(false);
   const [gerando, setGerando] = useState(false);
@@ -161,7 +159,7 @@ export function CollageDialog({
     if (inputRef.current) inputRef.current.value = '';
     if (!file) return;
     if (file.type !== 'image/jpeg' && file.type !== 'image/png') {
-      toast.error('Na colagem entra só foto (JPEG ou PNG).');
+      toast.error('No Layout entra só foto (JPEG ou PNG).');
       return;
     }
     const meta = await readMediaMetadata(file);
@@ -318,8 +316,8 @@ export function CollageDialog({
       const prontos = usados as Item[];
       const fotos = prontos.map((it) => it.foto);
       const ajustes = prontos.map((it) => it.ajuste);
-      const arquivo = await comporColagem(layout, fotos, ajustes, fundo);
-      onPronto({ layout, fotos, ajustes, fundo }, arquivo, sobras);
+      const arquivo = await comporColagem(layout, fotos, ajustes);
+      onPronto({ layout, fotos, ajustes }, arquivo, sobras);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
       setGerando(false);
@@ -329,8 +327,8 @@ export function CollageDialog({
   const avisoSobras = sobras.length
     ? inicial
       ? sobras.length === 1
-        ? '1 foto sai da colagem e volta como Story separado.'
-        : `${sobras.length} fotos saem da colagem e voltam como Stories separados.`
+        ? '1 foto sai do layout e volta como Story separado.'
+        : `${sobras.length} fotos saem do layout e voltam como Stories separados.`
       : sobras.length === 1
         ? 'A outra foto continua como Story separado.'
         : `As outras ${sobras.length} fotos continuam como Stories separados.`
@@ -345,12 +343,14 @@ export function CollageDialog({
       >
         <DialogHeader className="shrink-0">
           <DialogTitle className="flex items-center gap-2">
-            <LayoutGrid className="size-4" /> Colagem
+            <LayoutPanelLeft className="size-4" /> Layout
           </DialogTitle>
-          <DialogDescription>{n} fotos num Story só</DialogDescription>
+          <DialogDescription>{n} fotos num Story só, como o Layout da câmera do Instagram.</DialogDescription>
         </DialogHeader>
 
-        <div role="radiogroup" aria-label="Layout da colagem" className="-mx-1 flex shrink-0 gap-1 overflow-x-auto px-1 pb-1">
+        {/* A paleta do app: os mesmos modelos, na mesma ordem e com o mesmo desenho de linha — é por ele
+            que quem usa o Instagram acha o modelo, não por um nome. */}
+        <div role="radiogroup" aria-label="Modelo do layout" className="flex shrink-0 justify-center gap-1">
           {LAYOUTS.map((l) => {
             const ativo = l.id === layout;
             return (
@@ -365,25 +365,9 @@ export function CollageDialog({
                   setLayout(l.id);
                   setSel(0);
                 }}
-                className={`flex shrink-0 flex-col items-center gap-1 rounded-lg px-2 pt-1.5 pb-1 text-[11px] transition-colors ${ativo ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:bg-muted/50'}`}
+                className={`grid size-11 shrink-0 place-items-center rounded-full transition-colors ${ativo ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-muted'}`}
               >
-                <span aria-hidden className="relative block h-8 w-[18px] rounded-[3px] border-[1.5px] border-current">
-                  {l.caixas.map((c, i) => (
-                    <span
-                      key={i}
-                      // O vão de verdade (24 de 1080) some num ícone de 18px: a borda da cor do fundo
-                      // é que separa as caixas.
-                      className="absolute rounded-[2px] border border-background bg-current opacity-60"
-                      style={{
-                        left: `${(c.x / STORY_W) * 100}%`,
-                        top: `${(c.y / 1920) * 100}%`,
-                        width: `${(c.w / STORY_W) * 100}%`,
-                        height: `${(c.h / 1920) * 100}%`,
-                      }}
-                    />
-                  ))}
-                </span>
-                {l.caixas.length} fotos
+                <IconeDoModelo caixas={l.caixas} />
               </button>
             );
           })}
@@ -395,7 +379,7 @@ export function CollageDialog({
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
-            style={{ width: largura, height: (largura * 16) / 9, backgroundColor: corDoFundo(fundo) }}
+            style={{ width: largura, height: (largura * 16) / 9, backgroundColor: COR_DA_LINHA }}
             className="relative box-content touch-none select-none overflow-hidden rounded-lg border-2 border-brand [-webkit-touch-callout:none]"
           >
             {caixas.map((c, i) => (
@@ -471,11 +455,11 @@ export function CollageDialog({
               </div>
             </div>
             <div className="space-y-2">
-              <span id="colagem-zoom" className="text-xs text-muted-foreground">
+              <span id="layout-zoom" className="text-xs text-muted-foreground">
                 Aproximar
               </span>
               <Slider
-                aria-labelledby="colagem-zoom"
+                aria-labelledby="layout-zoom"
                 value={[itemSel.ajuste.zoom]}
                 min={1}
                 max={ZOOM_MAX}
@@ -486,23 +470,8 @@ export function CollageDialog({
           </div>
         )}
 
-        <div className="flex shrink-0 items-center justify-between gap-3">
-          <div role="radiogroup" aria-label="Fundo" className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">Fundo</span>
-            {FUNDOS.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                role="radio"
-                aria-checked={fundo === f.id}
-                aria-label={`Fundo ${f.rotulo.toLowerCase()}`}
-                title={f.rotulo}
-                onClick={() => setFundo(f.id)}
-                style={{ backgroundColor: f.cor }}
-                className={`size-6 rounded-full border ${fundo === f.id ? 'ring-2 ring-brand ring-offset-2' : 'border-border'}`}
-              />
-            ))}
-          </div>
+        <div className="flex shrink-0 items-start justify-between gap-3">
+          <p className="text-xs text-muted-foreground">{avisoSobras}</p>
           <Button
             type="button"
             variant={zonas ? 'secondary' : 'ghost'}
@@ -510,12 +479,11 @@ export function CollageDialog({
             aria-pressed={zonas}
             onClick={() => setZonas((z) => !z)}
             title="Mostrar o que o Instagram cobre"
+            className="shrink-0"
           >
             <ScanLine className="size-3.5" /> Cobertas
           </Button>
         </div>
-
-        {avisoSobras && <p className="shrink-0 text-xs text-muted-foreground">{avisoSobras}</p>}
 
         <input
           ref={inputRef}
@@ -530,11 +498,32 @@ export function CollageDialog({
             Cancelar
           </Button>
           <Button onClick={usar} disabled={!!faltam || gerando}>
-            {gerando ? 'Montando…' : faltam ? `Falta${faltam > 1 ? 'm' : ''} ${faltam} foto${faltam > 1 ? 's' : ''}` : 'Usar esta colagem'}
+            {gerando ? 'Montando…' : faltam ? `Falta${faltam > 1 ? 'm' : ''} ${faltam} foto${faltam > 1 ? 's' : ''}` : 'Usar este layout'}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * O ícone de um modelo, desenhado como o app desenha: contorno arredondado e as linhas entre as
+ * caixas, sem preenchimento. Sai das próprias caixas, então não diverge do que o modelo monta.
+ */
+function IconeDoModelo({ caixas }: { caixas: readonly Caixa[] }) {
+  const meio = LINHA / 2;
+  return (
+    <svg aria-hidden viewBox={`0 0 ${STORY_W} ${STORY_H}`} className="h-7 w-auto overflow-visible" fill="none" stroke="currentColor">
+      <rect x={0} y={0} width={STORY_W} height={STORY_H} rx={230} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+      {caixas.flatMap((c, i) => [
+        c.x > 0 && (
+          <line key={`v${i}`} x1={c.x - meio} y1={c.y} x2={c.x - meio} y2={c.y + c.h} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+        ),
+        c.y > 0 && (
+          <line key={`h${i}`} x1={c.x} y1={c.y - meio} x2={c.x + c.w} y2={c.y - meio} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+        ),
+      ])}
+    </svg>
   );
 }
 
@@ -591,7 +580,7 @@ function CaixaDaColagem({
       data-caixa={indice}
       tabIndex={0}
       role="group"
-      aria-roledescription="caixa da colagem"
+      aria-roledescription="caixa do layout"
       aria-label={`Foto ${indice + 1} de ${total}. Setas movem o enquadramento, mais e menos aproximam.`}
       onFocus={onFocar}
       onKeyDown={onTecla}

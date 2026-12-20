@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AJUSTE_PADRAO,
   LAYOUTS,
-  VAO,
+  LINHA,
   ZOOM_MAX,
   arrastar,
   caixasDe,
@@ -12,38 +12,55 @@ import {
 } from '../web/src/lib/colagem.js';
 import { STORY_H, STORY_W } from '../web/src/lib/storyImage.js';
 
-// A colagem é montada no navegador e a prévia desenha cada caixa com a MESMA janela que monta o
-// arquivo. O que erra em silêncio aqui: caixa vazando do quadro ou sobrepondo outra, foto que não
-// cobre a caixa (borda vazia no Story publicado), ou arrastar que leva a janela pra fora da foto.
+// O Layout é montado no navegador e a prévia desenha cada caixa com a MESMA janela que monta o
+// arquivo. O que erra em silêncio aqui: caixa vazando do quadro ou sobrepondo outra, buraco mais
+// largo que a linha (uma faixa branca no Story publicado), foto que não cobre a caixa, ou arrastar
+// que leva a janela pra fora da foto.
 
-describe('layouts da colagem', () => {
-  it.each(LAYOUTS.map((l) => [l.id, l.caixas] as const))('%s: caixas dentro do quadro, sem se sobrepor, com o vão', (_, caixas) => {
+describe('modelos do Layout', () => {
+  it.each(LAYOUTS.map((l) => [l.id, l.caixas] as const))('%s: caixas dentro do quadro, separadas pela linha', (_, caixas) => {
     for (const c of caixas) {
-      expect(c.x).toBeGreaterThanOrEqual(VAO);
-      expect(c.y).toBeGreaterThanOrEqual(VAO);
-      expect(c.x + c.w).toBeLessThanOrEqual(STORY_W - VAO);
-      expect(c.y + c.h).toBeLessThanOrEqual(STORY_H - VAO);
+      expect(c.x).toBeGreaterThanOrEqual(0);
+      expect(c.y).toBeGreaterThanOrEqual(0);
+      expect(c.x + c.w).toBeLessThanOrEqual(STORY_W);
+      expect(c.y + c.h).toBeLessThanOrEqual(STORY_H);
     }
     for (let i = 0; i < caixas.length; i++) {
       for (let j = i + 1; j < caixas.length; j++) {
         const a = caixas[i];
         const b = caixas[j];
         const separadas =
-          a.x + a.w + VAO <= b.x || b.x + b.w + VAO <= a.x || a.y + a.h + VAO <= b.y || b.y + b.h + VAO <= a.y;
+          a.x + a.w + LINHA <= b.x || b.x + b.w + LINHA <= a.x || a.y + a.h + LINHA <= b.y || b.y + b.h + LINHA <= a.y;
         expect(separadas).toBe(true);
       }
     }
   });
 
-  it('ocupam o quadro de ponta a ponta (a última caixa encosta no vão da borda)', () => {
-    for (const l of LAYOUTS) {
-      expect(Math.max(...l.caixas.map((c) => c.x + c.w))).toBe(STORY_W - VAO);
-      expect(Math.max(...l.caixas.map((c) => c.y + c.h))).toBe(STORY_H - VAO);
+  it.each(LAYOUTS.map((l) => [l.id, l.caixas] as const))('%s: vai de borda a borda, sem moldura e sem buraco além da linha', (_, caixas) => {
+    // Como no app: nenhuma moldura em volta, e o que não é foto é só a linha entre elas.
+    expect(Math.min(...caixas.map((c) => c.x))).toBe(0);
+    expect(Math.min(...caixas.map((c) => c.y))).toBe(0);
+    for (const c of caixas) {
+      const direita = c.x + c.w;
+      const baixo = c.y + c.h;
+      if (direita !== STORY_W) expect(caixas.some((o) => o.x === direita + LINHA)).toBe(true);
+      if (baixo !== STORY_H) expect(caixas.some((o) => o.y === baixo + LINHA)).toBe(true);
     }
+    const linhas = STORY_W * STORY_H - caixas.reduce((soma, c) => soma + c.w * c.h, 0);
+    // Área que sobra pras linhas: no máximo uma linha por divisão, nas duas direções.
+    expect(linhas).toBeLessThanOrEqual(LINHA * (STORY_W * 2 + STORY_H * 2));
   });
 
-  it('têm o número de fotos que o rótulo promete', () => {
-    expect(LAYOUTS.map((l) => caixasDe(l.id).length)).toEqual([2, 2, 3, 3, 4, 6]);
+  it('vêm na ordem da paleta do app (4, 2 empilhadas, 3 em linhas, 1 + 2, 6, 2 lado a lado)', () => {
+    expect(LAYOUTS.map((l) => l.id)).toEqual(['quatro', 'dupla', 'linhas3', 'um_dois', 'seis', 'lado']);
+    expect(LAYOUTS.map((l) => caixasDe(l.id).length)).toEqual([4, 2, 3, 3, 6, 2]);
+  });
+
+  it('1 + 2 divide a altura meio a meio, como o ícone do app', () => {
+    const [topo, esq, dir] = caixasDe('um_dois');
+    expect(topo.w).toBe(STORY_W);
+    expect(Math.abs(topo.h - esq.h)).toBeLessThanOrEqual(1);
+    expect(esq.y).toBe(dir.y);
   });
 });
 
@@ -52,7 +69,7 @@ describe('layoutPadrao', () => {
     expect(layoutPadrao(2)).toBe('dupla');
     expect(layoutPadrao(3)).toBe('um_dois');
     expect(layoutPadrao(4)).toBe('quatro');
-    // Cinco fotos: quatro na colagem, e a quinta continua como Story separado.
+    // Cinco fotos: quatro no layout, e a quinta continua como Story separado.
     expect(layoutPadrao(5)).toBe('quatro');
     expect(layoutPadrao(6)).toBe('seis');
     expect(layoutPadrao(9)).toBe('seis');

@@ -363,12 +363,15 @@ publica e a nota. Foto que não é 9:16 entra inteira, com um degradê das cores
 que o app faz, e que a API não promete fazer sozinha —, e "Preencher a tela" recorta. PNG vira JPEG,
 porque é o único formato de imagem que a API de publicação aceita.
 
-**Colagem**: a ferramenta **Colagem**, no editor de Story, junta 2, 3, 4 ou 6 fotos num Story só, como o
-"Layout" da câmera do app. As fotos entram na ordem da fita; cada caixa enquadra arrastando, aproxima
-pelo controle (ou com pinça) e troca de lugar segurando e levando pra outra caixa; caixa vazia escolhe
-da galeria; o fundo entre as caixas é branco, preto, areia ou cinza. O quadro é montado no navegador
-(1080×1920, JPEG) e publicado como uma foto comum — a API não monta nada. As fotos que o layout não usa
-continuam como Stories separados, e **Separar** desfaz a colagem, devolvendo cada foto ao seu lugar.
+**Layout**: a ferramenta **Layout**, no editor de Story, junta 2, 3, 4 ou 6 fotos num Story só — é o
+Layout da câmera de Story do app, com o mesmo nome, o mesmo ícone e os mesmos modelos na ordem da
+paleta de lá, pra quem já usa o Instagram reconhecer sem explicação. (Não se chama "Colagem" porque, no
+app, Colagem é outra ferramenta, a animada.) As fotos entram na ordem da fita; cada caixa enquadra
+arrastando, aproxima pelo controle (ou com pinça) e troca de lugar segurando e levando pra outra caixa;
+caixa vazia escolhe da galeria. Como no app, as fotos vão até a borda com uma linha branca fina entre
+elas. O quadro é montado no navegador (1080×1920, JPEG) e publicado como uma foto comum — a API não
+monta nada. As fotos que o modelo não usa continuam como Stories separados, e **Separar** desfaz o
+Layout, devolvendo cada foto ao seu lugar.
 **Só foto**: juntar vídeos exigiria gerar um vídeo novo no navegador, e no iPhone isso só tem som a
 partir do iOS 26.
 
