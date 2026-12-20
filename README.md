@@ -368,8 +368,8 @@ Layout da câmera de Story do app, com o mesmo nome, o mesmo ícone e os mesmos 
 paleta de lá, pra quem já usa o Instagram reconhecer sem explicação. (Não se chama "Colagem" porque, no
 app, Colagem é outra ferramenta, a animada.) As fotos entram na ordem da fita; cada caixa enquadra
 arrastando, aproxima pelo controle (ou com pinça) e troca de lugar segurando e levando pra outra caixa;
-caixa vazia escolhe da galeria. Como no app, as fotos vão até a borda com uma linha branca fina entre
-elas. O quadro é montado no navegador (1080×1920, JPEG) e publicado como uma foto comum — a API não
+caixa vazia escolhe da galeria. Como no app, as fotos saem encostadas, de borda a borda, sem linha
+entre elas (a linha fina do editor é só guia, como a da câmera). O quadro é montado no navegador (1080×1920, JPEG) e publicado como uma foto comum — a API não
 monta nada. As fotos que o modelo não usa continuam como Stories separados, e **Separar** desfaz o
 Layout, devolvendo cada foto ao seu lugar.
 **Só foto**: juntar vídeos exigiria gerar um vídeo novo no navegador, e no iPhone isso só tem som a

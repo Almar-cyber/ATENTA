@@ -16,13 +16,9 @@
 
 import { STORY_H, STORY_W } from './storyImage';
 
-/**
- * A linha entre as fotos, em pixels do quadro 1080×1920. Como no app: as fotos vão até a borda do
- * Story e só uma linha fina as separa — sem moldura em volta e sem escolha de cor de fundo, que o
- * Layout do Instagram não tem.
- */
-export const LINHA = 4;
-export const COR_DA_LINHA = '#ffffff';
+// Como o arquivo que o app grava: as fotos ENCOSTADAS, de borda a borda, sem linha entre elas, sem
+// moldura e sem cor de fundo. (A câmera do app mostra uma linha fina enquanto se monta, e o editor
+// daqui também; ela é guia, não sai no Story.)
 
 export interface Caixa {
   x: number;
@@ -32,14 +28,16 @@ export interface Caixa {
 }
 
 function grade(linhas: number, colunas: number): Caixa[] {
-  const w = (STORY_W - (colunas - 1) * LINHA) / colunas;
-  const h = (STORY_H - (linhas - 1) * LINHA) / linhas;
+  const w = STORY_W / colunas;
+  const h = STORY_H / linhas;
   const caixas: Caixa[] = [];
   for (let l = 0; l < linhas; l++) {
     for (let c = 0; c < colunas; c++) {
-      const x = Math.round(c * (w + LINHA));
-      const y = Math.round(l * (h + LINHA));
-      caixas.push({ x, y, w: Math.round(c * (w + LINHA) + w) - x, h: Math.round(l * (h + LINHA) + h) - y });
+      // Arredondar as duas bordas (e não a largura) é o que garante que uma caixa começa exatamente
+      // onde a vizinha acaba: nem fresta de 1px, nem sobreposição.
+      const x = Math.round(c * w);
+      const y = Math.round(l * h);
+      caixas.push({ x, y, w: Math.round((c + 1) * w) - x, h: Math.round((l + 1) * h) - y });
     }
   }
   return caixas;
@@ -164,9 +162,6 @@ export async function comporColagem(
   canvas.height = STORY_H;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Este navegador não deixou montar o layout.');
-  // O que não é caixa é linha.
-  ctx.fillStyle = COR_DA_LINHA;
-  ctx.fillRect(0, 0, STORY_W, STORY_H);
   ctx.imageSmoothingQuality = 'high';
 
   for (let i = 0; i < caixas.length; i++) {

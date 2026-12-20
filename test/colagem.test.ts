@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   AJUSTE_PADRAO,
   LAYOUTS,
-  LINHA,
   ZOOM_MAX,
   arrastar,
   caixasDe,
@@ -13,12 +12,12 @@ import {
 import { STORY_H, STORY_W } from '../web/src/lib/storyImage.js';
 
 // O Layout é montado no navegador e a prévia desenha cada caixa com a MESMA janela que monta o
-// arquivo. O que erra em silêncio aqui: caixa vazando do quadro ou sobrepondo outra, buraco mais
-// largo que a linha (uma faixa branca no Story publicado), foto que não cobre a caixa, ou arrastar
-// que leva a janela pra fora da foto.
+// arquivo. O que erra em silêncio aqui: caixa vazando do quadro ou sobrepondo outra, fresta entre
+// duas caixas (uma linha preta no Story publicado — o app as grava encostadas), foto que não cobre
+// a caixa, ou arrastar que leva a janela pra fora da foto.
 
 describe('modelos do Layout', () => {
-  it.each(LAYOUTS.map((l) => [l.id, l.caixas] as const))('%s: caixas dentro do quadro, separadas pela linha', (_, caixas) => {
+  it.each(LAYOUTS.map((l) => [l.id, l.caixas] as const))('%s: caixas dentro do quadro, sem se sobrepor', (_, caixas) => {
     for (const c of caixas) {
       expect(c.x).toBeGreaterThanOrEqual(0);
       expect(c.y).toBeGreaterThanOrEqual(0);
@@ -30,25 +29,24 @@ describe('modelos do Layout', () => {
         const a = caixas[i];
         const b = caixas[j];
         const separadas =
-          a.x + a.w + LINHA <= b.x || b.x + b.w + LINHA <= a.x || a.y + a.h + LINHA <= b.y || b.y + b.h + LINHA <= a.y;
+          a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
         expect(separadas).toBe(true);
       }
     }
   });
 
-  it.each(LAYOUTS.map((l) => [l.id, l.caixas] as const))('%s: vai de borda a borda, sem moldura e sem buraco além da linha', (_, caixas) => {
-    // Como no app: nenhuma moldura em volta, e o que não é foto é só a linha entre elas.
+  it.each(LAYOUTS.map((l) => [l.id, l.caixas] as const))('%s: fotos encostadas de borda a borda, sem moldura nem fresta', (_, caixas) => {
+    // Como o arquivo do app: nenhuma moldura em volta e nenhuma linha entre as fotos.
     expect(Math.min(...caixas.map((c) => c.x))).toBe(0);
     expect(Math.min(...caixas.map((c) => c.y))).toBe(0);
     for (const c of caixas) {
       const direita = c.x + c.w;
       const baixo = c.y + c.h;
-      if (direita !== STORY_W) expect(caixas.some((o) => o.x === direita + LINHA)).toBe(true);
-      if (baixo !== STORY_H) expect(caixas.some((o) => o.y === baixo + LINHA)).toBe(true);
+      if (direita !== STORY_W) expect(caixas.some((o) => o.x === direita)).toBe(true);
+      if (baixo !== STORY_H) expect(caixas.some((o) => o.y === baixo)).toBe(true);
     }
-    const linhas = STORY_W * STORY_H - caixas.reduce((soma, c) => soma + c.w * c.h, 0);
-    // Área que sobra pras linhas: no máximo uma linha por divisão, nas duas direções.
-    expect(linhas).toBeLessThanOrEqual(LINHA * (STORY_W * 2 + STORY_H * 2));
+    // Sem sobreposição (teste acima) e com a soma das áreas igual à do quadro: cobre tudo, sem fresta.
+    expect(caixas.reduce((soma, c) => soma + c.w * c.h, 0)).toBe(STORY_W * STORY_H);
   });
 
   it('vêm na ordem da paleta do app (4, 2 empilhadas, 3 em linhas, 1 + 2, 6, 2 lado a lado)', () => {

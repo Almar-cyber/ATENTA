@@ -7,9 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Slider } from '@/components/ui/slider';
 import {
   AJUSTE_PADRAO,
-  COR_DA_LINHA,
   LAYOUTS,
-  LINHA,
   ZOOM_MAX,
   arrastar,
   caixasDe,
@@ -379,7 +377,7 @@ export function CollageDialog({
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
-            style={{ width: largura, height: (largura * 16) / 9, backgroundColor: COR_DA_LINHA }}
+            style={{ width: largura, height: (largura * 16) / 9 }}
             className="relative box-content touch-none select-none overflow-hidden rounded-lg border-2 border-brand [-webkit-touch-callout:none]"
           >
             {caixas.map((c, i) => (
@@ -398,6 +396,18 @@ export function CollageDialog({
                 onTecla={(e) => onTeclaNaCaixa(i, e)}
               />
             ))}
+            {/* A linha-guia da câmera do app: mostra onde uma caixa acaba enquanto se monta, e não sai
+                no arquivo — lá, como aqui, as fotos saem encostadas. */}
+            <svg
+              aria-hidden
+              viewBox={`0 0 ${STORY_W} ${STORY_H}`}
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-0 size-full"
+              stroke="white"
+              strokeOpacity={0.7}
+            >
+              <LinhasDoModelo caixas={caixas} />
+            </svg>
             {zonas && (
               <>
                 <FaixaCoberta lado="topo" fracao={FAIXA_TOPO} />
@@ -511,19 +521,27 @@ export function CollageDialog({
  * caixas, sem preenchimento. Sai das próprias caixas, então não diverge do que o modelo monta.
  */
 function IconeDoModelo({ caixas }: { caixas: readonly Caixa[] }) {
-  const meio = LINHA / 2;
   return (
     <svg aria-hidden viewBox={`0 0 ${STORY_W} ${STORY_H}`} className="h-7 w-auto overflow-visible" fill="none" stroke="currentColor">
       <rect x={0} y={0} width={STORY_W} height={STORY_H} rx={230} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+      <LinhasDoModelo caixas={caixas} largura={2} />
+    </svg>
+  );
+}
+
+/** As divisas entre as caixas (a borda de fora não): o desenho do ícone e a guia do editor. */
+function LinhasDoModelo({ caixas, largura = 1 }: { caixas: readonly Caixa[]; largura?: number }) {
+  return (
+    <>
       {caixas.flatMap((c, i) => [
         c.x > 0 && (
-          <line key={`v${i}`} x1={c.x - meio} y1={c.y} x2={c.x - meio} y2={c.y + c.h} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+          <line key={`v${i}`} x1={c.x} y1={c.y} x2={c.x} y2={c.y + c.h} strokeWidth={largura} vectorEffect="non-scaling-stroke" />
         ),
         c.y > 0 && (
-          <line key={`h${i}`} x1={c.x} y1={c.y - meio} x2={c.x + c.w} y2={c.y - meio} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+          <line key={`h${i}`} x1={c.x} y1={c.y} x2={c.x + c.w} y2={c.y} strokeWidth={largura} vectorEffect="non-scaling-stroke" />
         ),
       ])}
-    </svg>
+    </>
   );
 }
 
