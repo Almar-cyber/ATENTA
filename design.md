@@ -120,6 +120,13 @@ Regras que valem a pena não esquecer:
   Antes era um `catch` só, e qualquer erro desconectava — com o cron de minuto em minuto, um 500 do
   Google ou um 429 da TikTok derrubava conta com token perfeitamente vivo. Se a plataforma ficar
   fora do ar até o token vencer, quem marca é a falha na publicação, que classifica do mesmo jeito.
+- **Na Meta, conectar um perfil pode derrubar outro.** A seleção de Páginas do Facebook substitui a
+  anterior em vez de somar, e o token de Página não vence, então a varredura de saúde nunca olharia
+  pra ele. Quem pergunta é o `desligarSePerdeuAcesso()` (`src/lib/metaAcesso.ts`), em três momentos:
+  na volta do consentimento (as contas do dono que não vieram desta vez), na leitura diária da conta
+  e na varredura do feed. Marca `needs_reauth` só com DUAS recusas definitivas seguidas (190, 102,
+  10, 200–299 ou 100/33); limite de requisição e 5xx deixam a conta ativa. O código da última recusa
+  fica em `extra.recusa_meta`, que o workflow Inspecionar lê.
 - **Nem todo erro reenfileira.** O `classifyError()` do adapter decide: `retryable` volta pra fila
   (15min entre tentativas, até `MAX_ATTEMPTS`), `quota` espera 24h, `auth` marca a conta como
   `needs_reauth`, e **`permanent` falha na primeira**. Pra isso funcionar o adapter tem que jogar

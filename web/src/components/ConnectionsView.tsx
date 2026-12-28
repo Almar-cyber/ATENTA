@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { TriangleAlert, Unlink } from 'lucide-react';
 import { toast } from 'sonner';
 import { useScheduler } from '@/store';
@@ -6,7 +6,7 @@ import type { Account, Platform } from '@/lib/types';
 import { PLATFORMS, PLATFORM_LABELS } from '@/lib/platforms';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import { ViewHeader } from '@/components/ui/view-header';
 import { PlatformAvatar } from './PlatformAvatar';
 
@@ -16,15 +16,51 @@ const STATUS_PILL: Record<Account['status'], { label: string; cls: string }> = {
   disabled: { label: 'Desativada', cls: 'bg-muted text-muted-foreground' },
 };
 
+const TITULO = 'mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
+
+// Uma forma só pra tudo na tela: logo, nome, uma linha de apoio e a ação à direita. `auto-rows-fr`
+// iguala também as fileiras entre si, senão a que tem linha de apoio fica mais alta que a outra.
+const GRADE = 'grid auto-rows-fr gap-4 sm:grid-cols-2 xl:grid-cols-3';
+
 // Instagram e Facebook são autenticados juntos pelo mesmo consentimento da Meta.
-function connectHref(platform: Platform): string {
-  if (platform === 'instagram' || platform === 'facebook') return '/api/connect/meta';
-  return `/api/connect/${platform}`;
+const PAR_DA_META: Partial<Record<Platform, Platform>> = { instagram: 'facebook', facebook: 'instagram' };
+
+function conectar(platform: Platform): void {
+  window.location.href = `/api/connect/${PAR_DA_META[platform] ? 'meta' : platform}`;
+}
+
+function CartaoLinha({
+  platform,
+  nome,
+  apoio,
+  children,
+}: {
+  platform: Platform;
+  nome: string;
+  apoio?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Card size="sm" className="justify-center">
+      <CardContent className="flex items-center gap-2">
+        <PlatformAvatar platform={platform} />
+        <div className="min-w-0 flex-1">
+          <CardTitle className="truncate text-sm" title={nome}>
+            {nome}
+          </CardTitle>
+          {apoio && <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">{apoio}</div>}
+        </div>
+        {children}
+      </CardContent>
+    </Card>
+  );
 }
 
 export function ConnectionsView({ onBack }: { onBack: () => void }) {
   const { accounts, reload } = useScheduler();
   const [busy, setBusy] = useState<string | null>(null);
+  const contas = PLATFORMS.flatMap((p) => accounts.filter((a) => a.platform === p));
+  const temMeta = accounts.some((a) => PAR_DA_META[a.platform] && a.status !== 'disabled');
 
   // Desconectar apaga o token no servidor. A confirmação existe porque a ação é irreversível pelo
   // app — voltar exige passar pelo consentimento da rede social de novo.
@@ -48,84 +84,92 @@ export function ConnectionsView({ onBack }: { onBack: () => void }) {
     }
   }
 
-
   return (
     <Card className="h-full">
       <ViewHeader title="Conexões" description="Conecte as contas onde você vai publicar." onBack={onBack} />
 
       <CardContent className="min-h-0 flex-1 overflow-auto">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {PLATFORMS.map((platform) => {
-            const platformAccounts = accounts.filter((a) => a.platform === platform);
-            const href = connectHref(platform);
-            const hasAccounts = platformAccounts.length > 0;
-            return (
-              // h-full + flex-col fazem os cards da mesma linha terem a mesma altura, e o mt-auto
-              // do bloco de ação prende o botão no rodapé — sem isso ele flutua logo abaixo da
-              // lista e cada card alinha o botão numa altura diferente.
-              <Card key={platform} size="sm" className="flex h-full flex-col gap-3">
-                <CardHeader className="flex-row items-center gap-2 space-y-0">
-                  <PlatformAvatar platform={platform} />
-                  <CardTitle className="text-sm">{PLATFORM_LABELS[platform]}</CardTitle>
-                </CardHeader>
-
-                <CardContent className="flex flex-1 flex-col gap-2">
-                  {hasAccounts &&
-                    platformAccounts.map((a) => (
-                      <div key={a.id} className="group flex items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2">
-                        <span className="flex min-w-0 items-center gap-1.5 truncate text-sm">
-                          {a.display_name}
-                          {/* O aviso que faltava: uma conta conectada antes dos escopos de métrica
-                              volta vazia na coleta, e "vazio" é indistinguível de "ainda sem
-                              números". Foi assim que o post_metrics ficou zerado sem ninguém ver. */}
-                          {a.metrics_ready === false && (
-                            <span
-                              title={`Sem métricas: falta ${(a.missing_scopes ?? []).join(', ')}. Reconecte esta conta para ativar.`}
-                              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800"
-                            >
-                              <TriangleAlert className="size-3" />
-                              sem métricas
-                            </span>
-                          )}
-                        </span>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <Badge variant="secondary" className={STATUS_PILL[a.status].cls}>
-                            {STATUS_PILL[a.status].label}
-                          </Badge>
-                          {/* Sempre visível no toque, revelado no hover no mouse: ação destrutiva
-                              escondida atrás de hover é inalcançável em tela sensível ao toque. */}
-                          <button
-                            type="button"
-                            aria-label={`Desconectar ${a.display_name}`}
-                            title="Desconectar"
-                            disabled={busy === a.id}
-                            onClick={() => void disconnect(a.id, a.display_name)}
-                            className="rounded-md p-1 text-muted-foreground transition-opacity hover:bg-destructive/10 hover:text-destructive disabled:opacity-40 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+        <div className="space-y-6 pb-2">
+          {contas.length > 0 && (
+            <section>
+              <h3 className={TITULO}>Suas contas</h3>
+              <div className={GRADE}>
+                {contas.map((a) => (
+                  <CartaoLinha
+                    key={a.id}
+                    platform={a.platform}
+                    nome={a.display_name}
+                    apoio={
+                      <>
+                        <Badge variant="secondary" className={STATUS_PILL[a.status].cls}>
+                          {STATUS_PILL[a.status].label}
+                        </Badge>
+                        {/* O aviso que faltava: uma conta conectada antes dos escopos de métrica volta
+                            vazia na coleta, e "vazio" é indistinguível de "ainda sem números". Foi assim
+                            que o post_metrics ficou zerado sem ninguém ver. */}
+                        {a.metrics_ready === false && (
+                          <span
+                            title={`Sem métricas: falta ${(a.missing_scopes ?? []).join(', ')}. Reconecte esta conta para ativar.`}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800"
                           >
-                            <Unlink className="size-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-
-                  <div className="mt-auto space-y-2 pt-1">
-                    {(platform === 'instagram' || platform === 'facebook') && (
-                      <p className="text-xs text-muted-foreground">Instagram e Facebook conectam juntos pela Meta.</p>
-                    )}
-                    <Button
-                      variant={hasAccounts ? 'outline' : 'default'}
-                      className="w-full"
-                      onClick={() => {
-                        window.location.href = href;
-                      }}
+                            <TriangleAlert className="size-3" />
+                            sem métricas
+                          </span>
+                        )}
+                      </>
+                    }
+                  >
+                    <button
+                      type="button"
+                      aria-label={`Desconectar ${a.display_name}`}
+                      title="Desconectar"
+                      disabled={busy === a.id}
+                      onClick={() => void disconnect(a.id, a.display_name)}
+                      className="shrink-0 rounded-md p-2 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
                     >
-                      {hasAccounts ? 'Conectar outra' : 'Conectar'}
+                      <Unlink className="size-4" />
+                    </button>
+                  </CartaoLinha>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section>
+            {contas.length > 0 && <h3 className={TITULO}>Conectar</h3>}
+            {/* Fora dos cards: dentro, o texto deixava um deles mais alto que os vizinhos e se repetia
+                nos dois. Só com conta já conectada, que é quando existe algo a perder (a seleção do
+                Facebook substitui a anterior em vez de somar, ver AcessoPerdidoDialog). */}
+            {temMeta && (
+              <p className="mb-3 text-xs text-muted-foreground">
+                Vai conectar outro Instagram ou Facebook? Na tela do Facebook,{' '}
+                <b>marque também os que já estão aqui</b>: o que ficar desmarcado perde o acesso.
+              </p>
+            )}
+            <div className={GRADE}>
+              {PLATFORMS.map((p) => {
+                const par = PAR_DA_META[p];
+                const jaTem = contas.some((a) => a.platform === p);
+                return (
+                  <CartaoLinha
+                    key={p}
+                    platform={p}
+                    nome={PLATFORM_LABELS[p]}
+                    apoio={par && `Junto com o ${PLATFORM_LABELS[par]}.`}
+                  >
+                    <Button
+                      variant={jaTem ? 'outline' : 'default'}
+                      className="shrink-0"
+                      aria-label={`${jaTem ? 'Conectar outra conta do' : 'Conectar'} ${PLATFORM_LABELS[p]}`}
+                      onClick={() => conectar(p)}
+                    >
+                      {jaTem ? 'Conectar outra' : 'Conectar'}
                     </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
+                  </CartaoLinha>
+                );
+              })}
+            </div>
+          </section>
         </div>
       </CardContent>
     </Card>
