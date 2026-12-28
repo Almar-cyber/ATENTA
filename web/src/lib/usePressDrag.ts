@@ -36,6 +36,12 @@ const ESPERA_MS = 200;
 const TOLERANCIA_PX = 10;
 /** Quanto o mouse anda, com o botão apertado, pra ser arraste e não clique. */
 const LIMIAR_MOUSE_PX = 4;
+/** Segurar PARADO até aqui abre a peça (`aoSegurar`). É o tempo do segurar do iPhone, e bem depois do pegar:
+ *  quem quer arrastar já saiu do lugar. */
+const SEGURAR_MS = 500;
+/** Com a peça aberta, quanto o dedo anda pra ela voltar a ser arraste. Mais que a folga normal: o dedo
+ *  parado há meio segundo escorrega um pouco, e a peça fecharia sozinha. */
+const VOLTA_AO_ARRASTE_PX = 18;
 /** Peças abrindo espaço e assentando. Igual ao `--arraste-ms` do index.css. */
 const ASSENTAR_MS = 180;
 const CURVA = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
@@ -80,8 +86,13 @@ interface Gesto {
   y0: number;
   x: number;
   y: number;
+  /** Não se move: dela só sai o `aoSegurar`. */
+  fixa: boolean;
   timer?: ReturnType<typeof setTimeout>;
+  timerDeSegurar?: ReturnType<typeof setTimeout>;
   mao: NaMao | null;
+  /** A peça foi aberta por este gesto, e é assim que se fecha. */
+  fechar: (() => void) | null;
 }
 
 const semMovimento = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -171,12 +182,25 @@ function engolirClique() {
  * `onDrop(de, para)` recebe as chaves da peça e do lugar onde ela caiu, e devolve se a ordem MUDOU. Quem
  * muda a lista tem que mudar na hora (não depois de o servidor responder): é ela que segura as peças onde
  * o arraste as deixou. Devolvendo `false`, tudo volta pro lugar.
+ *
+ * `motivoDaFixa` é o que a peça na mão diz enquanto está sobre uma que não se move. É escrito NELA, e não na
+ * de baixo, que o dedo e a própria peça estão tapando; e durante o gesto, e não num aviso depois dele, que é
+ * quando a pessoa ainda pode escolher outro lugar.
+ *
+ * `aoSegurar` abre a peça quando o dedo (ou o botão do mouse) fica PARADO nela, e no clique direito. Vale
+ * também pra que não se move. Devolve como fechar, porque o gesto ainda não acabou: se o dedo sair do lugar,
+ * a peça aberta some e o arraste segue, como o ícone na tela do iPhone. `null` = esta peça não abre.
  */
-export function usePressDrag(onDrop: (de: string, para: string) => boolean): PressDrag {
+export function usePressDrag(
+  onDrop: (de: string, para: string) => boolean,
+  opcoes: { motivoDaFixa?: string; aoSegurar?: (key: string, el: HTMLElement) => (() => void) | null } = {}
+): PressDrag {
   const container = useRef<HTMLElement | null>(null);
   const gesto = useRef<Gesto | null>(null);
   const onDropRef = useRef(onDrop);
   onDropRef.current = onDrop;
+  const opcoesRef = useRef(opcoes);
+  opcoesRef.current = opcoes;
 
   // As funções do gesto falam entre si e com listeners nativos, então são criadas uma vez só e leem tudo de
   // refs: estado do React chegaria velho aqui dentro.
@@ -206,6 +230,9 @@ export function usePressDrag(onDrop: (de: string, para: string) => boolean): Pre
       const fixo = movel === -1 ? lugarEm(m.lugaresFixos, p.x, p.y) : -1;
       // Fora de todos os lugares, fica valendo o último: soltar faz o que a tela está mostrando.
       if (movel === -1 && fixo === -1) return;
+      const motivo = opcoesRef.current.motivoDaFixa;
+      if (movel === -1 && motivo) m.copia.setAttribute('data-motivo', motivo);
+      else m.copia.removeAttribute('data-motivo');
       m.sobre = (movel === -1 ? m.fixas[fixo] : m.moveis[movel]).dataset.dragKey ?? '';
       const pra = movel === -1 ? m.moveis.length - 1 : movel;
       if (pra === m.pra) return;
@@ -217,6 +244,10 @@ export function usePressDrag(onDrop: (de: string, para: string) => boolean): Pre
       const m = g.mao;
       const cont = container.current;
       if (!m || !cont) return;
+      if (g.fechar) {
+        m.quadro = requestAnimationFrame(() => rolarNasBordas(g));
+        return;
+      }
       const r = cont.getBoundingClientRect();
       const topo = Math.min(...m.lugares.map((c) => c.y)) + r.top - cont.scrollTop;
       const pe = Math.max(...m.lugares.map((c) => c.y + c.h)) + r.top - cont.scrollTop;
@@ -286,6 +317,17 @@ export function usePressDrag(onDrop: (de: string, para: string) => boolean): Pre
       g.mao.quadro = requestAnimationFrame(() => rolarNasBordas(g));
     };
 
+    const abrir = (g: Gesto) => {
+      const el = g.el;
+      if (!container.current?.contains(el)) return;
+      el.removeAttribute('data-drag-tocando');
+      g.fechar = opcoesRef.current.aoSegurar?.(el.dataset.dragKey ?? '', el) ?? null;
+      if (!g.fechar) return;
+      // A peça agora está grande no meio da tela: a da mão, por cima, seria uma segunda.
+      if (g.mao) g.mao.copia.style.visibility = 'hidden';
+      navigator.vibrate?.(10);
+    };
+
     const ouvir = (liga: boolean) => {
       const f = liga ? window.addEventListener : window.removeEventListener;
       f('pointermove', mover as EventListener);
@@ -297,6 +339,7 @@ export function usePressDrag(onDrop: (de: string, para: string) => boolean): Pre
 
     const encerrar = (g: Gesto) => {
       clearTimeout(g.timer);
+      clearTimeout(g.timerDeSegurar);
       if (g.mao) cancelAnimationFrame(g.mao.quadro);
       g.el.removeAttribute('data-drag-tocando');
       gesto.current = null;
@@ -310,12 +353,13 @@ export function usePressDrag(onDrop: (de: string, para: string) => boolean): Pre
         m.copia.remove();
         g.el.removeAttribute('data-drag-lugar');
       };
-      if (!cont || !cont.contains(g.el) || semMovimento()) return fim();
+      if (!cont || !cont.contains(g.el) || g.fechar || semMovimento()) return fim();
       const r = cont.getBoundingClientRect();
       const c = caixaDe(g.el, cont);
       const x = c.x + r.left - cont.scrollLeft;
       const y = c.y + r.top - cont.scrollTop;
       m.copia.removeAttribute('data-na-mao');
+      m.copia.removeAttribute('data-motivo');
       const voo = m.copia.animate(
         [{ translate: m.copia.style.translate }, { translate: `${x}px ${y}px` }],
         { duration: ASSENTAR_MS, easing: CURVA, fill: 'forwards' }
@@ -327,6 +371,8 @@ export function usePressDrag(onDrop: (de: string, para: string) => boolean): Pre
     const terminar = (g: Gesto, vale: boolean) => {
       const m = g.mao;
       encerrar(g);
+      // Soltar deixa a peça aberta. O clique que viria do mesmo toque abriria o detalhe por cima dela.
+      if (g.fechar) engolirClique();
       if (!m) return;
       const cont = container.current;
       const de = g.el.dataset.dragKey ?? '';
@@ -349,7 +395,7 @@ export function usePressDrag(onDrop: (de: string, para: string) => boolean): Pre
         setTimeout(() => !gesto.current?.mao && cont?.removeAttribute('data-arrastando'), ASSENTAR_MS);
       }
       assentar(g, m);
-      if (m.andou) engolirClique();
+      if (m.andou && !g.fechar) engolirClique();
     };
 
     const mover = (e: PointerEvent) => {
@@ -360,12 +406,21 @@ export function usePressDrag(onDrop: (de: string, para: string) => boolean): Pre
       g.x = e.clientX;
       g.y = e.clientY;
       const andou = Math.hypot(g.x - g.x0, g.y - g.y0);
+      if (g.fechar) {
+        if (g.fixa || andou <= VOLTA_AO_ARRASTE_PX) return;
+        g.fechar();
+        g.fechar = null;
+        if (g.mao) g.mao.copia.style.visibility = '';
+      }
+      const saiu = andou > (g.mouse ? LIMIAR_MOUSE_PX : TOLERANCIA_PX);
+      if (saiu) clearTimeout(g.timerDeSegurar);
       if (!g.mao) {
-        if (g.mouse && andou > LIMIAR_MOUSE_PX) pegar(g);
-        else if (!g.mouse && andou > TOLERANCIA_PX) return encerrar(g);
+        // No toque, sair do lugar antes de a peça ser pega é rolagem. A fixa nunca é pega.
+        if (saiu && g.mouse && !g.fixa) pegar(g);
+        else if (saiu) return encerrar(g);
         if (!g.mao) return;
       }
-      if (andou > (g.mouse ? LIMIAR_MOUSE_PX : TOLERANCIA_PX)) g.mao.andou = true;
+      if (saiu) g.mao.andou = true;
       seguir(g);
     };
     const soltar = (e: PointerEvent) => {
@@ -379,7 +434,7 @@ export function usePressDrag(onDrop: (de: string, para: string) => boolean): Pre
     // Esc devolve a peça. Fica só com o arraste: o mesmo Esc não fecha o editor que está por baixo.
     const tecla = (e: KeyboardEvent) => {
       const g = gesto.current;
-      if (e.key !== 'Escape' || !g?.mao) return;
+      if (e.key !== 'Escape' || !g?.mao || g.fechar) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       terminar(g, false);
@@ -397,6 +452,8 @@ export function usePressDrag(onDrop: (de: string, para: string) => boolean): Pre
       abandonar,
       comecar: (e, el) => {
         if (gesto.current || !e.isPrimary || e.button !== 0) return;
+        const fixa = 'dragFixa' in el.dataset;
+        if (fixa && !opcoesRef.current.aoSegurar) return;
         const g: Gesto = {
           id: e.pointerId,
           mouse: e.pointerType === 'mouse',
@@ -405,13 +462,16 @@ export function usePressDrag(onDrop: (de: string, para: string) => boolean): Pre
           y0: e.clientY,
           x: e.clientX,
           y: e.clientY,
+          fixa,
           mao: null,
+          fechar: null,
         };
         gesto.current = g;
         if (!g.mouse) {
           el.setAttribute('data-drag-tocando', '');
-          g.timer = setTimeout(() => pegar(g), ESPERA_MS);
+          if (!fixa) g.timer = setTimeout(() => pegar(g), ESPERA_MS);
         }
+        if (opcoesRef.current.aoSegurar) g.timerDeSegurar = setTimeout(() => abrir(g), SEGURAR_MS);
         ouvir(true);
       },
     };
@@ -420,7 +480,7 @@ export function usePressDrag(onDrop: (de: string, para: string) => boolean): Pre
   // Registrado à mão, e não pelo `onTouchMove` do React, porque precisa ser NÃO-PASSIVO: num listener
   // passivo o preventDefault é ignorado e a página rola por baixo do arraste.
   const naoRole = useRef((e: TouchEvent) => {
-    if (gesto.current?.mao) e.preventDefault();
+    if (gesto.current?.mao || gesto.current?.fechar) e.preventDefault();
   });
   const containerRef = useCallback((el: HTMLElement | null) => {
     container.current?.removeEventListener('touchmove', naoRole.current);
@@ -431,18 +491,20 @@ export function usePressDrag(onDrop: (de: string, para: string) => boolean): Pre
   useEffect(() => () => acoes.current?.abandonar(), []);
 
   const itemProps = useCallback(
-    (key: string, movable: boolean) =>
-      movable
-        ? {
-            'data-drag-key': key,
-            onPointerDown: (e: ReactPointerEvent) => acoes.current?.comecar(e, e.currentTarget as HTMLElement),
-            // No Android, segurar o dedo abre o menu de contexto. Só com um gesto em andamento: o clique
-            // direito do mouse continua abrindo o menu normal.
-            onContextMenu: (e: ReactMouseEvent) => {
-              if (gesto.current) e.preventDefault();
-            },
-          }
-        : { 'data-drag-key': key, 'data-drag-fixa': '' as const },
+    (key: string, movable: boolean) => ({
+      'data-drag-key': key,
+      ...(movable ? {} : { 'data-drag-fixa': '' as const }),
+      onPointerDown: (e: ReactPointerEvent) => acoes.current?.comecar(e, e.currentTarget as HTMLElement),
+      onContextMenu: (e: ReactMouseEvent) => {
+        // No Android, segurar o dedo abre o menu de contexto do navegador, por cima deste gesto.
+        const toque = (e.nativeEvent as PointerEvent).pointerType === 'touch';
+        if (toque || (gesto.current && !gesto.current.mouse)) return e.preventDefault();
+        // O clique direito é o segurar de quem está no mouse. Sem `aoSegurar`, é o menu normal.
+        if (!opcoesRef.current.aoSegurar) return;
+        acoes.current?.abandonar();
+        if (opcoesRef.current.aoSegurar(key, e.currentTarget as HTMLElement)) e.preventDefault();
+      },
+    }),
     []
   );
 

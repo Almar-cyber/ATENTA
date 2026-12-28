@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
 import { Sparkles, Undo2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { textoDoErro } from '@/lib/aviso';
+import { InlineAlert } from '@/components/ui/inline-alert';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -35,6 +36,7 @@ const MINIMO = 4;
 export function LegendaIA({ valor, onEscolher, plataforma, tagId }: Props) {
   const [aberto, setAberto] = useState(false);
   const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
   const [sugestoes, setSugestoes] = useState<string[]>([]);
   const [usouHistorico, setUsouHistorico] = useState(false);
   const [cota, setCota] = useState<{ restam: number; teto: number } | null>(null);
@@ -57,6 +59,7 @@ export function LegendaIA({ valor, onEscolher, plataforma, tagId }: Props) {
   async function gerar() {
     if (!plataforma) return;
     setCarregando(true);
+    setErro(null);
     try {
       const r = await sugerirLegenda({ assunto, plataforma, tag_id: tagId });
       setSugestoes(r.sugestoes);
@@ -64,9 +67,9 @@ export function LegendaIA({ valor, onEscolher, plataforma, tagId }: Props) {
       setCota({ restam: r.restam, teto: r.teto });
     } catch (err) {
       // A mensagem do servidor já é escrita pra pessoa (teto do dia, modelo fora do ar), então vai
-      // inteira pro toast em vez de virar um "algo deu errado" genérico.
-      toast.error(err instanceof Error ? err.message : 'Não consegui gerar agora.');
-      setAberto(false);
+      // inteira pra tela em vez de virar um "algo deu errado" genérico. Fica no popover, onde a pessoa
+      // está olhando e onde dá pra tentar de novo.
+      setErro(textoDoErro(err, 'Não consegui gerar agora.'));
     } finally {
       setCarregando(false);
     }
@@ -74,6 +77,7 @@ export function LegendaIA({ valor, onEscolher, plataforma, tagId }: Props) {
 
   function abrir(v: boolean) {
     setAberto(v);
+    setErro(null);
     if (v && sugestoes.length === 0) void gerar();
   }
 
@@ -121,6 +125,13 @@ export function LegendaIA({ valor, onEscolher, plataforma, tagId }: Props) {
       <PopoverContent align="end" className="w-80 p-2">
         {carregando ? (
           <p className="px-2 py-6 text-center text-xs text-muted-foreground">Escrevendo três opções...</p>
+        ) : erro ? (
+          <div className="space-y-2">
+            <InlineAlert role="alert">{erro}</InlineAlert>
+            <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => void gerar()}>
+              Tentar de novo
+            </Button>
+          </div>
         ) : (
           <div className="space-y-1.5">
             {sugestoes.map((s, i) => (

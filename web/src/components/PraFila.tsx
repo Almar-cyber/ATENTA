@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { aviso } from '@/lib/aviso';
 import { queueTarget } from '@/lib/api';
 import { fmtDateTime, fmtQuando, isoToLocalInput, localToIso } from '@/lib/format';
 import { precisaDeData } from '@/lib/quando';
@@ -30,11 +30,11 @@ export function useMandarPraFila() {
     try {
       const { scheduled_for } = await queueTarget(target.id, iso);
       const quando = fmtQuando(scheduled_for);
-      toast.success(target.options?.lembrete === true ? `Marcado: ${quando} o sino avisa pra você postar.` : `Na fila: sai ${quando}.`);
+      aviso.ok(target.options?.lembrete === true ? `Marcado: ${quando} o sino avisa pra você postar.` : `Na fila: sai ${quando}.`);
       depois?.();
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      aviso.erro(err);
     }
   }
 

@@ -1,5 +1,5 @@
 import { Toaster as Sonner, type ToasterProps } from "sonner"
-import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
+import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon, XIcon } from "lucide-react"
 
 const Toaster = ({ ...props }: ToasterProps) => {
   return (
@@ -31,6 +31,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         loading: (
           <Loader2Icon className="size-4 animate-spin" />
         ),
+        close: <XIcon className="size-4" />,
       }}
       style={
         {
@@ -55,11 +56,20 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--info-text": "var(--foreground)",
         } as React.CSSProperties
       }
+      containerAriaLabel="Avisos"
       toastOptions={{
+        closeButtonAriaLabel: "Fechar aviso",
         classNames: {
           // Mesma estética dos botões e cards. O `!` é necessário: o sonner traz o próprio
           // box-shadow difuso na folha de estilo dele, com especificidade maior que a utilitária.
-          toast: "border-2! border-brand! rounded-xl! shadow-[4px_4px_0_0_var(--brand)]!",
+          // `pointer-events-auto`: com um diálogo aberto o Radix desliga o toque na página inteira, e o
+          // X do aviso ficava sem resposta.
+          toast: "pointer-events-auto border-2! border-brand! rounded-xl! py-3! shadow-[4px_4px_0_0_var(--brand)]!",
+          // O X do sonner é uma bolinha de 20px pendurada no canto. Aqui ele fica dentro, à direita, num
+          // alvo que o dedo acerta: nos erros é ele que tira o aviso da frente.
+          closeButton:
+            "static! order-last! -my-1! -mr-2! ml-auto! grid! size-9! shrink-0! transform-none! place-items-center! rounded-lg! border-0! bg-transparent! text-foreground! hover:bg-muted!",
+          actionButton: "h-8! rounded-lg! px-3!",
         },
       }}
       {...props}

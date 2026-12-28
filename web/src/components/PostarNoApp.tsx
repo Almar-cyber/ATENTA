@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { aviso } from '@/lib/aviso';
 import { Check, Copy, Download, Share } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { marcarPostado } from '@/lib/api';
@@ -77,6 +77,12 @@ export function PostarNoApp({ post, target, onPostado }: { post: Post; target: T
   const [enviando, setEnviando] = useState(false);
   const [instagramNoAparelho, setInstagramNoAparelho] = useState(false);
   const [abrindo, setAbrindo] = useState(false);
+  const [copiada, setCopiada] = useState(false);
+  useEffect(() => {
+    if (!copiada) return;
+    const volta = setTimeout(() => setCopiada(false), 2000);
+    return () => clearTimeout(volta);
+  }, [copiada]);
 
   useEffect(() => {
     if (!noApp) return;
@@ -118,7 +124,7 @@ export function PostarNoApp({ post, target, onPostado }: { post: Post; target: T
     } catch (err) {
       // Fechar a folha sem escolher nada também cai aqui, e não é erro.
       if ((err as DOMException)?.name !== 'AbortError') {
-        toast.error('Não deu pra abrir o compartilhamento. Baixe o arquivo e poste pelo app.');
+        aviso.erro('Não deu pra abrir o compartilhamento. Baixe o arquivo e poste pelo app.');
       }
     }
   }
@@ -128,13 +134,13 @@ export function PostarNoApp({ post, target, onPostado }: { post: Post; target: T
     setAbrindo(true);
     const erro = await abrirStoryNoInstagram(midia, nota);
     setAbrindo(false);
-    if (erro) toast.error(erro);
+    if (erro) aviso.erro(erro);
   }
 
   async function compartilharNoApp() {
     if (!midia) return;
     const erro = await compartilharArquivo(midia, nomeDoArquivo(midia));
-    if (erro) toast.error(erro);
+    if (erro) aviso.erro(erro);
   }
 
   const vaiDireto = noApp && !!midia && instagramNoAparelho && cabeNoInstagram(midia);
@@ -144,9 +150,9 @@ export function PostarNoApp({ post, target, onPostado }: { post: Post; target: T
   async function copiarNota() {
     try {
       await navigator.clipboard.writeText(nota);
-      toast.success('Nota copiada.');
+      setCopiada(true);
     } catch {
-      toast.error('Não deu pra copiar. Selecione o texto e copie à mão.');
+      aviso.erro('Não deu pra copiar. Selecione o texto e copie à mão.');
     }
   }
 
@@ -156,7 +162,7 @@ export function PostarNoApp({ post, target, onPostado }: { post: Post; target: T
       await marcarPostado(target.id);
       onPostado();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      aviso.erro(err);
     } finally {
       setEnviando(false);
     }
@@ -218,8 +224,10 @@ export function PostarNoApp({ post, target, onPostado }: { post: Post; target: T
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Nota pra você</span>
+            {/* Quem responde é o próprio botão: é pra ele que a pessoa está olhando. */}
             <Button size="sm" variant="ghost" onClick={copiarNota}>
-              <Copy className="size-3.5" /> Copiar
+              {copiada ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+              <span aria-live="polite">{copiada ? 'Copiada' : 'Copiar'}</span>
             </Button>
           </div>
           <p className="whitespace-pre-wrap break-words">{nota}</p>

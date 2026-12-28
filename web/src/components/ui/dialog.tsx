@@ -45,17 +45,29 @@ function DialogOverlay({
   )
 }
 
+/**
+ * Tocar num aviso (o X, o Desfazer) não é tocar fora do diálogo. O aviso mora por cima de tudo, então pro
+ * Radix ele é "fora", e fechar o aviso fechava junto a janela em que a pessoa estava.
+ */
+function ignorarAvisos(e: { target: EventTarget | null; preventDefault: () => void; detail?: { originalEvent?: Event } }) {
+  const alvo = (e.detail?.originalEvent?.target ?? e.target) as Element | null
+  if (alvo?.closest?.("[data-sonner-toaster]")) e.preventDefault()
+}
+
 function DialogContent({
   className,
   children,
   showCloseButton = true,
+  overlayClassName,
+  onInteractOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  overlayClassName?: string
 }) {
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay className={overlayClassName} />
       {/* Centralizado na área que o iPhone deixa livre, não na tela inteira: no app (web/ios) a página
           vai de borda a borda, e o meio da tela fica mais perto do relógio que da barra de início.
           No navegador os dois env() são zero e é o centro de sempre. */}
@@ -65,6 +77,10 @@ function DialogContent({
           "fixed top-[calc(50%_+_(env(safe-area-inset-top)_-_env(safe-area-inset-bottom))_/_2)] left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground border-2 border-brand shadow-[6px_6px_0_0_var(--brand)] duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
+        onInteractOutside={(e) => {
+          ignorarAvisos(e)
+          onInteractOutside?.(e)
+        }}
         {...props}
       >
         {children}
@@ -166,4 +182,5 @@ export {
   DialogPortal,
   DialogTitle,
   DialogTrigger,
+  ignorarAvisos,
 }

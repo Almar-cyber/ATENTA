@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { CalendarPlus, Clapperboard, Grid3x3, HelpCircle, ImagePlus, ImageIcon, Layers, Lightbulb, Loader2, PenLine, Plus, Undo2, X } from 'lucide-react';
-import { toast } from 'sonner';
+import { aviso } from '@/lib/aviso';
 import type { Account, GridPreview, Post, Target } from '@/lib/types';
 import { ALLOWED_MIME_TYPES, isVideoMime } from '@/lib/platforms';
 import { fmtDateTime } from '@/lib/format';
 import { readMediaMetadata } from '@/lib/mediaMetadata';
-import { requestCompose, requestPrefillMedia, requestStory } from '@/lib/composer-bus';
+import { requestCompose, requestEdit, requestPrefill, requestPrefillMedia, requestStory } from '@/lib/composer-bus';
 import {
   createGridPreview,
   deleteGridPreview,
@@ -21,6 +21,9 @@ import { aplicarPlano, destinoDaPeca, planGridOrder, moveItem } from '@/lib/grid
 import { usePressDrag } from '@/lib/usePressDrag';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { buildReelTiles, buildTiles } from '@/lib/gridTiles';
+import type { Tile } from '@/lib/gridTiles';
+import { linkDaPeca } from '@/lib/opcoesDaPeca';
+import type { Opcao } from '@/lib/opcoesDaPeca';
 import { useFeedDoPerfil } from '@/lib/feedDoPerfil';
 import { lembrarPerfil, perfilDaVez, perfilLembrado } from '@/lib/perfilEscolhido';
 import { montarAnel } from '@/lib/storyRing';
@@ -29,6 +32,10 @@ import { useScheduler } from '@/store';
 import { IdeaSidebar } from './IdeaSidebar';
 import { InstagramProfileHeader } from './InstagramProfileHeader';
 import { PerfilSemConta } from './PerfilSemConta';
+import { PecaGrande } from './PecaGrande';
+import type { PecaAberta } from './PecaGrande';
+import { useExcluirPost } from './ExcluirPostDialog';
+import { useMandarPraFila } from './PraFila';
 import type { FormatoCriar } from './InstagramProfileHeader';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -46,6 +53,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { DialogSelection } from './PostDialog';
 
 const HOUR_MS = 3_600_000;
+
+/** O que a peça diz enquanto está sobre um publicado. Já foi um aviso no topo da tela, depois de soltar:
+ *  chegava tarde, tapava a barra do perfil e se empilhava a cada tentativa. */
+const MOTIVO_DO_PUBLICADO = 'Fica antes dos publicados';
 
 export function GridPlanner({
   onOpen,
@@ -169,7 +180,7 @@ export function GridPlanner({
   //
   // A tela muda JÁ, com o mesmo plano que vai pro servidor. Antes ela esperava a gravação e mais três
   // buscas, e a peça solta voltava pro lugar antigo por um ou dois segundos antes de ir pro novo.
-  function applyArrangement(next: Movable[], snapshot: Movable[] | null, okMsg: string) {
+  function applyArrangement(next: Movable[], snapshot: Movable[] | null) {
     const horaAtual = new Map((posts ?? []).map((p) => [p.id, p.scheduled_for]));
     const lugarAtual = new Map(previews.map((p) => [p.id, p.sort_at]));
     // O Desfazer guarda um arranjo de antes: vale a ORDEM dele, com os horários de agora, e sem o que saiu.
@@ -196,7 +207,7 @@ export function GridPlanner({
         // A grade é mais-novo-primeiro e o servidor dá o horário mais cedo ao primeiro id — daí o reverse.
         if (mudouHorario) await reschedule(plan.postOrder.slice().reverse());
         await Promise.all(mudaram.map(([id, at]) => updateGridPreview(id, { sort_at: at })));
-        toast.success(okMsg, { id: 'ordem-da-grade' });
+        // Sem aviso de sucesso: a ordem nova já está na tela, e o Desfazer acende na barra.
       } catch (err) {
         // Não gravou, então a tela não pode dizer que gravou. Com outro arraste esperando a vez, quem acerta
         // a tela é a busca do fim.
@@ -205,7 +216,7 @@ export function GridPlanner({
           setPreviews(antes.ideias);
           setUndo(antes.undo);
         }
-        toast.error(err instanceof Error ? err.message : String(err));
+        aviso.erro(err);
       } finally {
         gravando.current--;
       }
@@ -216,16 +227,48 @@ export function GridPlanner({
 
   function mover(fromKey: string, toKey: string): boolean {
     const destino = destinoDaPeca(movableTiles.map((t) => t.key), fromKey, toKey);
-    if (!destino) {
-      // Só acontece ao soltar num publicado a peça que já é a mais perto dele. Silêncio aqui parecia
-      // "o arrastar não funciona", e não é erro de ninguém: é onde ela pode ficar.
-      toast.info('Ela já está no lugar certo: o que ainda vai sair fica na frente do que já foi publicado.');
-      return false;
-    }
-    applyArrangement(moveItem(movable, destino.de, destino.pra), movable, 'Ordem atualizada.');
+    // Só acontece ao soltar num publicado a peça que já é a mais perto dele. Quem explica é o próprio
+    // arraste, antes de soltar (`MOTIVO_DO_PUBLICADO`): a peça volta e não há mais o que dizer.
+    if (!destino) return false;
+    applyArrangement(moveItem(movable, destino.de, destino.pra), movable);
     return true;
   }
-  const arraste = usePressDrag(mover);
+  // SEGURAR PARADO abre a peça grande, com o que dá pra fazer com ela (ver PecaGrande). Mexeu, volta a ser
+  // arraste. Vale também pro publicado, que não se move, e pra aba Reels, que não reordena.
+  const [grande, setGrande] = useState<PecaAberta | null>(null);
+  const [grandeAberta, setGrandeAberta] = useState(false);
+  function abrirGrande(key: string, el: HTMLElement) {
+    const tile = [...tiles, ...reelTiles].find((t) => t.key === key);
+    if (!tile) return null;
+    const { left, top, width, height } = el.getBoundingClientRect();
+    setGrande({ tile, caixa: { left, top, width, height } });
+    setGrandeAberta(true);
+    return () => setGrandeAberta(false);
+  }
+  const arraste = usePressDrag(mover, { motivoDaFixa: MOTIVO_DO_PUBLICADO, aoSegurar: abrirGrande });
+  const segurarNosReels = usePressDrag(() => false, { aoSegurar: abrirGrande });
+  const { mandar, seletor } = useMandarPraFila();
+  const { excluir, confirmacao } = useExcluirPost();
+
+  function fazer(opcao: Opcao, tile: Tile) {
+    setGrandeAberta(false);
+    if (opcao === 'instagram') {
+      const link = linkDaPeca(tile);
+      if (link) window.open(link, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (tile.kind === 'preview') {
+      if (opcao === 'agendar') onSchedulePreview(tile.preview);
+      else if (opcao === 'remover') void onRemovePreview(tile.preview);
+      return;
+    }
+    if (tile.kind !== 'post') return;
+    const { post, target } = tile;
+    if (opcao === 'editar') requestEdit({ post });
+    else if (opcao === 'duplicar') requestPrefill({ post, target });
+    else if (opcao === 'fila') mandar(post, target);
+    else if (opcao === 'excluir') excluir(post, target);
+  }
   // O motion anima as peças quando a ORDEM muda (Desfazer, ideia nova), e só mede a página nesses momentos:
   // sem isto ele mediria todas a cada render. Durante o arraste quem move é o `usePressDrag`.
   const ordemNaTela = `${mostraProxima}|${tiles.map((t) => t.key).join('|')}`;
@@ -235,7 +278,7 @@ export function GridPlanner({
     const accepted = Array.from(files).filter((f) => ALLOWED_MIME_TYPES.includes(f.type));
     const rejected = Array.from(files).filter((f) => !ALLOWED_MIME_TYPES.includes(f.type));
     if (rejected.length) {
-      toast.error(`Formato não suportado: ${rejected.map((f) => f.name).join(', ')} — use JPEG, PNG, MP4 ou MOV.`);
+      aviso.erro(`Formato não suportado: ${rejected.map((f) => f.name).join(', ')} — use JPEG, PNG, MP4 ou MOV.`);
     }
     if (!accepted.length) return;
 
@@ -258,9 +301,9 @@ export function GridPlanner({
       await refreshPreviews();
       // Dá pra pôr foto com qualquer aba aberta (o ícone é na barra do topo): mostra onde ela foi parar.
       setAba('grade');
-      toast.success(accepted.length > 1 ? `${accepted.length} ideias na grade.` : 'Ideia na grade.');
+      aviso.ok(accepted.length > 1 ? `${accepted.length} ideias na grade.` : 'Ideia na grade.');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      aviso.erro(err);
     } finally {
       setAdding(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -272,7 +315,7 @@ export function GridPlanner({
       await deleteGridPreview(preview.id);
       await refreshPreviews();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      aviso.erro(err);
     }
   }
 
@@ -351,7 +394,7 @@ export function GridPlanner({
                 ideia
               </span>
               {/* No toque não existe hover: os botões ficavam invisíveis e respondendo, e um toque no pé
-                  da ideia podia removê-la. Lá fica à vista só o Agendar; remover é na aba Ideias. */}
+                  da ideia podia removê-la. Lá fica à vista só o Agendar; remover é segurando a peça. */}
               <div className="absolute inset-x-0 bottom-0 flex justify-center gap-1 bg-gradient-to-t from-black/70 to-transparent px-1 pb-1 pt-4 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
                 <button
                   type="button"
@@ -476,7 +519,7 @@ export function GridPlanner({
   // arranjou no outro.
   const reels = (
     <>
-      <div className="grid grid-cols-3 gap-0.5">
+      <div ref={segurarNosReels.containerRef} className="grid grid-cols-3 gap-0.5">
         {reelTiles.map((tile) => {
           if (tile.kind === 'feed') {
             const { item } = tile;
@@ -487,6 +530,7 @@ export function GridPlanner({
                 target="_blank"
                 rel="noopener noreferrer"
                 title={item.caption ?? 'Reel publicado no Instagram'}
+                {...segurarNosReels.itemProps(tile.key, false)}
                 className="relative block aspect-[9/16] overflow-hidden bg-muted"
               >
                 {item.thumbnail_url ? (
@@ -508,6 +552,7 @@ export function GridPlanner({
             <button
               type="button"
               key={tile.key}
+              {...segurarNosReels.itemProps(tile.key, false)}
               onClick={() => onOpen({ post, target })}
               className="relative block aspect-[9/16] overflow-hidden bg-muted text-left"
             >
@@ -619,7 +664,7 @@ export function GridPlanner({
                 disabled={!undo}
                 aria-label="Desfazer a última mudança de ordem"
                 title="Desfazer"
-                onClick={() => undo && applyArrangement(undo, null, 'Ordem anterior restaurada.')}
+                onClick={() => undo && applyArrangement(undo, null)}
               >
                 <Undo2 className="size-5" />
               </Button>
@@ -635,7 +680,11 @@ export function GridPlanner({
                 </PopoverTrigger>
                 <PopoverContent align="end" className="w-72 space-y-2 text-xs text-muted-foreground">
                   <p>
-                    <span className="font-medium text-foreground">Pressione e arraste para reordenar.</span> Os posts agendados só
+                    <span className="font-medium text-foreground">Segure uma peça pra ver grande</span> e editar, duplicar ou
+                    excluir. No computador, vale o clique direito.
+                  </p>
+                  <p>
+                    <span className="font-medium text-foreground">Segure e arraste pra reordenar.</span> Os posts agendados só
                     trocam entre si os horários que já têm — nenhuma data nova é inventada.
                   </p>
                   <p>As ideias entram entre eles sem ocupar horário nenhum.</p>
@@ -702,6 +751,10 @@ export function GridPlanner({
           <CardContent className="min-h-0 flex-1 overflow-y-auto pb-2">{ideias}</CardContent>
         </Card>
       )}
+
+      <PecaGrande peca={grande} aberta={grandeAberta} onFechar={() => setGrandeAberta(false)} onOpcao={fazer} />
+      {seletor}
+      {confirmacao}
     </div>
   );
 }

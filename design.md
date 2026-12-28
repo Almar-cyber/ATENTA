@@ -295,7 +295,7 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | GET | `/api/summary` | o Painel: destinos por status, o que travou, os 5 próximos a sair, os Reels de teste esperando decisão e os Stories do "eu posto no app" cuja hora chegou (`stories_para_postar`, e o mais cedo em `story_a_postar`), e `ja_agendou` (algum post já foi pra fila por aqui, importado não conta), que encerra os primeiros passos. Existe no servidor porque `/api/posts` é filtrada e paginada — um painel não pode mudar de número por causa de um filtro ligado noutra tela, nem contar "publicados" até o teto da página |
 | GET | `/api/state` | contas + agenda + pilares + resumo numa resposta só — é o que o poll do dashboard chama. Composição dos quatro handlers acima, não uma quinta query: requisição é o recurso contado do plano grátis do Workers, e o poll era quem mais gastava (4 por ciclo) |
 | GET | `/api/connect/:rede` | 302 pro consentimento, com nonce CSRF em cookie |
-| GET | `/api/posts` | agenda, com filtro de status/plataforma |
+| GET | `/api/posts` | agenda, com filtro de status/plataforma. **Os filtros cortam destinos, não só posts**: um post de duas redes vem com um destino só. Com `post_id` vem aquele post com todos, e é o que o Editar pede: a edição refaz os destinos, e partir do post pela metade apagaria a outra metade |
 | POST | `/api/posts` | cria; roda o `validate()` de cada adapter na entrada |
 | PATCH | `/api/posts/:id` | edita; trancado se algum destino passou de `queued` (cancelado e falhou continuam editáveis) |
 | POST | `/api/posts/reschedule` | permuta os `scheduled_for` entre os posts dados — o conjunto de horários é invariante. Recusa (409) a troca que daria um horário já vencido a um post da fila: ele sairia na varredura seguinte só porque a ordem mudou |
@@ -350,4 +350,5 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | Primeiros passos do Painel | `web/src/lib/primeirosPassos.ts` |
 | Em que tela o app abre, e qual perfil o Planejar mostra | `web/src/lib/perfilEscolhido.ts` |
 | Matemática de reordenação da grade | `web/src/lib/gridOrder.ts` |
+| O que dá pra fazer ao segurar uma peça da grade | `web/src/lib/opcoesDaPeca.ts` |
 | Design system visual | [`web/design.md`](web/design.md) |

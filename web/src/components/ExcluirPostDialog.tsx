@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { aviso } from '@/lib/aviso';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { deleteTarget } from '@/lib/api';
@@ -45,12 +45,12 @@ export function useExcluirPost() {
     setExcluindo(true);
     try {
       await deleteTarget(pedido.target.id);
-      toast.success(pedido.target.status === 'published' ? 'Excluído do ATENTA.' : 'Excluído.');
+      aviso.ok(pedido.target.status === 'published' ? 'Excluído do ATENTA.' : 'Excluído.');
       setPedido(null);
       pedido.depois?.();
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      aviso.erro(err);
     } finally {
       setExcluindo(false);
     }

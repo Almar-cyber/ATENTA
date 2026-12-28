@@ -1,4 +1,4 @@
-import { toast } from 'sonner';
+import { aviso } from './aviso';
 import { abrirNoSafari, noApp } from './nativo';
 
 /**
@@ -12,8 +12,8 @@ import { abrirNoSafari, noApp } from './nativo';
  */
 export function conectarRede(rede: string): void {
   if (noApp) {
-    toast.info('Por enquanto, a conexão com as redes é feita no Safari. Abrimos o ATENTA lá: entre e toque em Conectar. Quando voltar pra cá, a conta já aparece.', {
-      duration: 12000,
+    aviso.info('Por enquanto, a conexão com as redes é feita no Safari. Abrimos o ATENTA lá: entre e toque em Conectar. Quando voltar pra cá, a conta já aparece.', {
+      fica: true,
     });
     abrirNoSafari('/app?tela=conexoes');
     return;

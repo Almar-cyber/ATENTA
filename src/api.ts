@@ -564,6 +564,9 @@ interface PostTargetRow {
 async function listPosts(url: URL, owner: string, env: Env): Promise<Response> {
   const statusFilter = url.searchParams.get('status');
   const platformFilter = url.searchParams.get('platform');
+  // UM post, com TODOS os destinos. Os filtros acima cortam destinos, e não só posts: quem veio de uma lista
+  // filtrada tem o post pela metade, e editar a metade apagaria a outra (a edição refaz os destinos).
+  const postId = url.searchParams.get('post_id');
   const limitParam = Number(url.searchParams.get('limit'));
   const limit = Math.min(Number.isFinite(limitParam) && limitParam > 0 ? limitParam : 100, MAX_POSTS_LIMIT);
 
@@ -578,6 +581,10 @@ async function listPosts(url: URL, owner: string, env: Env): Promise<Response> {
   if (platformFilter) {
     conditions.push('pt.platform = ?');
     params.push(platformFilter);
+  }
+  if (postId) {
+    conditions.push('sp.id = ?');
+    params.push(postId);
   }
   const where = `where ${conditions.join(' and ')}`;
 

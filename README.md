@@ -238,6 +238,11 @@ quê). Perto da borda a grade rola sozinha, e Esc devolve a peça. Cada espécie
 - **Ideia**: não tem horário de publicação, só um `sort_at` que é interpolado entre os agendados
   vizinhos — ela cabe entre dois posts sem empurrar nenhum.
 
+**Segurar parado** abre a peça grande, inteira, com o que dá pra fazer com ela logo abaixo: editar, mandar pra
+fila, duplicar, excluir, ou abrir no Instagram o que já saiu (na ideia, agendar e remover). No computador
+vale também o clique direito. Se o dedo andar, ela volta a ser arraste. O toque simples continua abrindo o
+detalhe do post.
+
 O botão **Desfazer** restaura o arranjo anterior (um passo). O que já foi publicado nunca entra na
 permutação; soltar uma peça em cima de um publicado a põe encostada nele, no fim do que ainda vai sair.
 

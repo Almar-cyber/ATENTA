@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { TriangleAlert, Unlink } from 'lucide-react';
-import { toast } from 'sonner';
+import { aviso, textoDoErro } from '@/lib/aviso';
 import { useScheduler } from '@/store';
 import type { Account, Platform } from '@/lib/types';
 import { PLATFORMS, PLATFORM_LABELS } from '@/lib/platforms';
@@ -100,14 +100,14 @@ export function ConnectionsView({ onBack }: { onBack: () => void }) {
       const res = await fetch(`/api/accounts/${id}`, { method: 'DELETE', credentials: 'include' });
       const json = (await res.json().catch(() => null)) as { error?: string; removida?: boolean } | null;
       if (!res.ok) throw new Error(json?.error ?? 'Não foi possível desconectar.');
-      toast.success(
+      aviso.ok(
         json?.removida
           ? `${nome} desconectada.`
           : `${nome} desconectada — o histórico do que já foi publicado continua no painel.`
       );
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Não foi possível desconectar.');
+      aviso.erro(textoDoErro(err, 'Não foi possível desconectar.'));
     } finally {
       setBusy(null);
     }

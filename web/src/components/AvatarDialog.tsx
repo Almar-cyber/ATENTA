@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Dices, RotateCcw } from 'lucide-react';
-import { toast } from 'sonner';
+import { aviso, textoDoErro } from '@/lib/aviso';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { SessionUser } from '@/lib/auth';
@@ -127,10 +127,10 @@ export function AvatarDialog({
     try {
       await salvarAvatar(rascunho);
       onSaved();
-      toast.success('Avatar atualizado');
+      aviso.ok('Avatar atualizado');
       onClose();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'não foi possível salvar');
+      aviso.erro(textoDoErro(e, 'não foi possível salvar'));
     } finally {
       setSalvando(false);
     }

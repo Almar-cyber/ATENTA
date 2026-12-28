@@ -3,7 +3,9 @@ import type { ComponentProps, ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { AlertTriangle, Crop, ImagePlus, LayoutPanelLeft, ScanLine, StickyNote, X } from 'lucide-react';
-import { toast } from 'sonner';
+import { aviso, textoDoErro } from '@/lib/aviso';
+import { ignorarAvisos } from '@/components/ui/dialog';
+import { InlineAlert } from '@/components/ui/inline-alert';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -83,6 +85,9 @@ export function StoryComposer() {
   const [recortando, setRecortando] = useState<string | null>(null);
   const [escolhendoHora, setEscolhendoHora] = useState(false);
   const [descartar, setDescartar] = useState(false);
+  // O que deu errado, dentro do editor: em cima do botão de publicar ou, com a folha fechada, em cima da
+  // fita. Ele ocupa a tela toda, e um aviso no pé taparia o "Próximo".
+  const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [progresso, setProgresso] = useState<ProgressoUpload | null>(null);
   // A foto como veio da galeria, quando o que vai subir é outra (montada em 9:16 ou recortada): é
@@ -126,7 +131,7 @@ export function StoryComposer() {
       onStory(({ accountId }) => {
         const lista = instagramsRef.current;
         if (lista.length === 0) {
-          toast.error('Conecte uma conta do Instagram pra agendar Story.');
+          aviso.info('Conecte uma conta do Instagram pra agendar Story.');
           requestConnections();
           return;
         }
@@ -139,6 +144,7 @@ export function StoryComposer() {
   );
 
   function zerar() {
+    setErro(null);
     setQuadros([]);
     setOrigens({});
     setRecortados({});
@@ -173,15 +179,14 @@ export function StoryComposer() {
     if (inputRef.current) inputRef.current.value = '';
     if (!lista.length) return;
     const recusados = lista.filter((f) => !ALLOWED_MIME_TYPES.includes(f.type));
-    if (recusados.length) {
-      toast.error(
-        `Não suportado: ${recusados.map((f) => `${f.name} (${f.type || 'tipo desconhecido'})`).join(', ')}. Use JPEG, PNG, MP4 ou MOV — RAW de câmera precisa ser exportado antes.`
-      );
-    }
+    const recusa = recusados.length
+      ? `Não suportado: ${recusados.map((f) => `${f.name} (${f.type || 'tipo desconhecido'})`).join(', ')}. Use JPEG, PNG, MP4 ou MOV — RAW de câmera precisa ser exportado antes.`
+      : null;
     const novos: QueuedMedia[] = lista
       .filter((f) => ALLOWED_MIME_TYPES.includes(f.type))
       .map((file) => ({ key: crypto.randomUUID(), file, name: file.name, mime_type: file.type }));
-    if (!novos.length) return;
+    // Nada serviu: com o editor fechado não há onde escrever isso, então vai no pé da página.
+    if (!novos.length) return aberto ? setErro(recusa) : aviso.erro(recusa);
 
     if (acrescentando.current) {
       const antes = quadros.length;
@@ -193,6 +198,7 @@ export function StoryComposer() {
       setQuadros(novos);
       setAberto(true);
     }
+    setErro(recusa);
 
     // O resto chega depois: o editor abre na hora, sem esperar ler cada vídeo nem montar cada foto.
     await Promise.all(novos.map(preparar));
@@ -274,8 +280,9 @@ export function StoryComposer() {
       const meta = await readMediaMetadata(inteira);
       trocar(key, { file: inteira, name: inteira.name, mime_type: inteira.type, ...meta });
       setRecortados((r) => ({ ...r, [key]: false }));
+      setErro(null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      setErro(textoDoErro(err));
     }
   }
 
@@ -362,13 +369,14 @@ export function StoryComposer() {
     // Rascunho pula a checagem, como no compositor: é guardar antes de estar pronto.
     if (!rascunho && primeiroProblema !== -1) {
       ir(primeiroProblema);
-      toast.error(`Story ${primeiroProblema + 1}: ${problemas[primeiroProblema]}`);
+      setErro(`Story ${primeiroProblema + 1}: ${problemas[primeiroProblema]}`);
       return;
     }
     // "Agora" num rascunho não faz sentido — viraria rascunho atrasado no Painel no mesmo minuto.
     // Fica sem data, e a hora se escolhe ao mandar pra fila.
     const inicio = quando.tipo === 'em' ? new Date(localToIso(quando.local)).getTime() : rascunho ? null : Date.now();
 
+    setErro(null);
     setEnviando(true);
     try {
       const midias = await subirFila(quadros, setProgresso);
@@ -384,7 +392,7 @@ export function StoryComposer() {
         inicio,
       });
       const n = midias.length;
-      toast.success(
+      aviso.ok(
         rascunho
           ? `${n === 1 ? 'Story salvo' : `${n} Stories salvos`} como rascunho${inicio === null ? ', sem data' : ''}.`
           : noApp
@@ -401,7 +409,7 @@ export function StoryComposer() {
       fecharDeVez();
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      setErro(textoDoErro(err));
     } finally {
       setEnviando(false);
       // No finally: upload que falha no meio deixaria o botão preso na porcentagem em que parou.
@@ -513,6 +521,7 @@ export function StoryComposer() {
       </section>
 
       <div className="space-y-2">
+        {erro && <InlineAlert role="alert">{erro}</InlineAlert>}
         <Button type="button" size="lg" className="w-full" disabled={enviando || !conta} onClick={() => enviar(false)}>
           {rotuloEnviar}
         </Button>
@@ -556,9 +565,11 @@ export function StoryComposer() {
   );
 
   // O palco cabe na altura que sobra: barra do topo, fita e (no celular) o rodapé com o Próximo.
+  // Com um erro escrito acima da fita, sobra menos: sem descontar, a prévia ficava por cima do texto.
+  const erroNaFita = !!erro && !largo && !folha;
   const largura = largo
     ? 'min(400px, calc((100dvh - 11rem) * 9 / 16))'
-    : 'min(calc(100vw - 1.5rem), calc((100dvh - 11.5rem) * 9 / 16))';
+    : `min(calc(100vw - 1.5rem), calc((100dvh - ${erroNaFita ? '17.5rem' : '11.5rem'}) * 9 / 16))`;
 
   const fita = (
     <div ref={arraste.containerRef} className="flex min-w-0 items-center gap-2 overflow-x-auto px-1 py-2">
@@ -621,6 +632,7 @@ export function StoryComposer() {
                 setFolha(null);
               }
             }}
+            onInteractOutside={ignorarAvisos}
             className="fixed inset-0 z-50 flex bg-black text-white outline-none"
           >
             <DialogPrimitive.Title className="sr-only">Novo Story</DialogPrimitive.Title>
@@ -731,6 +743,11 @@ export function StoryComposer() {
                 {largo && <div className="flex flex-col gap-4">{ferramentas}</div>}
               </div>
 
+              {erroNaFita && (
+                <InlineAlert role="alert" onFechar={() => setErro(null)} className="mx-3 my-2 shrink-0 bg-card">
+                  <p className="line-clamp-3">{erro}</p>
+                </InlineAlert>
+              )}
               <div className="flex shrink-0 items-center gap-3 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                 <div className="min-w-0 flex-1">{fita}</div>
                 {!largo && (
