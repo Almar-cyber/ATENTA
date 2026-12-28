@@ -4,9 +4,12 @@ import type { Post, Target } from '@/lib/types';
 import { PLATFORM_COLORS } from '@/lib/platforms';
 import { dayKey } from '@/lib/format';
 import { requestPrefillDate } from '@/lib/composer-bus';
+import { diaDeEntradaDaSemana, diasDaSemana, nomeDaSemana, porDia } from '@/lib/calendario';
+import { useMediaQuery } from '@/lib/useMediaQuery';
 import { Button } from '@/components/ui/button';
 import { PlatformIcon } from './PlatformIcon';
 import { PostHoverCard } from './PostHoverCard';
+import { SemanaNoCelular } from './SemanaNoCelular';
 import type { DialogSelection } from './PostDialog';
 
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -18,25 +21,24 @@ interface Entry {
   minute: number;
 }
 
-function startOfWeek(d: Date): Date {
-  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  x.setDate(x.getDate() - x.getDay()); // back to Sunday
-  return x;
-}
-
-function addDays(d: Date, n: number): Date {
-  const x = new Date(d);
-  x.setDate(x.getDate() + n);
-  return x;
-}
-
 const pad = (n: number) => String(n).padStart(2, '0');
 
 export function WeekView({ posts, onOpen }: { posts: Post[]; onOpen: (s: DialogSelection) => void }) {
   const now = new Date();
-  const [weekStart, setWeekStart] = useState(() => startOfWeek(now));
+  const hoje = dayKey(now);
+  // Quantas semanas pra frente (ou pra trás) da de hoje.
+  const [semana, setSemana] = useState(0);
+  // O mesmo corte do Mês: abaixo dele a grade de horas mostrava três dias por vez e rolava pros lados.
+  const largo = useMediaQuery('(min-width: 1024px)');
+  // O dia tocado no celular (0 é domingo). `null` é o de entrada da semana.
+  const [diaTocado, setDiaTocado] = useState<number | null>(null);
+  // Conta as idas pelas setas e pelo Hoje: a lista do celular remonta, e volta pro dia de entrada mesmo quando a
+  // semana já era esta.
+  const [idas, setIdas] = useState(0);
 
-  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
+  const days = useMemo(() => diasDaSemana(new Date(), semana), [semana, hoje]);
+  const byDay = useMemo(() => porDia(posts), [posts]);
+  const entradasDo = (d: Date) => byDay.get(dayKey(d)) ?? [];
 
   // entries[dayIndex] → Entry[] for that day of the current week.
   const { byCell, startHour, endHour } = useMemo(() => {
@@ -68,17 +70,56 @@ export function WeekView({ posts, onOpen }: { posts: Post[]; onOpen: (s: DialogS
 
   const rangeLabel = `${pad(days[0].getDate())}/${pad(days[0].getMonth() + 1)} – ${pad(days[6].getDate())}/${pad(days[6].getMonth() + 1)}`;
 
+  function irParaSemana(n: number) {
+    setSemana(n);
+    setDiaTocado(null);
+    setIdas((n) => n + 1);
+  }
+
+  const anterior = (
+    <Button size="icon" variant="outline" className="size-8" aria-label="Semana anterior" onClick={() => irParaSemana(semana - 1)}>
+      <ChevronLeft className="size-4" />
+    </Button>
+  );
+  const proxima = (
+    <Button size="icon" variant="outline" className="size-8" aria-label="Próxima semana" onClick={() => irParaSemana(semana + 1)}>
+      <ChevronRight className="size-4" />
+    </Button>
+  );
+
+  if (!largo) {
+    return (
+      <div className="flex h-full flex-col">
+        {/* A mesma barra do Mês, com as setas no mesmo lugar: trocar de aba não pode mudar os botões de lugar. */}
+        <div className="mb-3 flex shrink-0 items-center gap-2 pr-1">
+          <h3 className="min-w-0 flex-1 truncate text-sm font-semibold min-[360px]:text-base">{nomeDaSemana(days)}</h3>
+          {anterior}
+          <Button size="default" variant="outline" onClick={() => irParaSemana(0)}>
+            Hoje
+          </Button>
+          {proxima}
+        </div>
+        <div className="min-h-0 flex-1">
+          <SemanaNoCelular
+            key={idas}
+            dias={days}
+            escolhido={diaTocado ?? diaDeEntradaDaSemana(days, now, (d) => entradasDo(d).length > 0)}
+            onDia={setDiaTocado}
+            entradasDo={entradasDo}
+            onOpen={onOpen}
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full flex-col">
       <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2">
-        <Button size="icon" variant="outline" className="size-8" onClick={() => setWeekStart((w) => addDays(w, -7))}>
-          <ChevronLeft className="size-4" />
-        </Button>
+        {anterior}
         <span className="min-w-0 whitespace-nowrap text-center text-sm font-semibold sm:min-w-32">{rangeLabel}</span>
-        <Button size="icon" variant="outline" className="size-8" onClick={() => setWeekStart((w) => addDays(w, 7))}>
-          <ChevronRight className="size-4" />
-        </Button>
-        <Button size="default" variant="outline" onClick={() => setWeekStart(startOfWeek(now))}>
+        {proxima}
+        <Button size="default" variant="outline" onClick={() => irParaSemana(0)}>
           Esta semana
         </Button>
       </div>

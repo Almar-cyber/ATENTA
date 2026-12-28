@@ -1,11 +1,29 @@
 import type { Media, Post, Target } from './types';
+import { dayKey } from './format';
 
-// O mês do calendário, fora do componente: o que cada dia mostra é regra, e regra errada aqui não quebra
+// O Mês e a Semana do calendário, fora do componente: o que cada dia mostra é regra, e regra errada aqui não quebra
 // nada na tela — só mostra o dia errado. Com teste em test/calendario.test.ts.
 
 export interface Entrada {
   post: Post;
   target: Target;
+}
+
+export const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+/** Os destinos de cada dia (a chave é a do `dayKey`), na ordem em que saem. */
+export function porDia(posts: Post[]): Map<string, Entrada[]> {
+  const dias = new Map<string, Entrada[]>();
+  for (const post of posts) {
+    const k = dayKey(new Date(post.scheduled_for));
+    for (const target of post.targets) {
+      const lista = dias.get(k) ?? [];
+      lista.push({ post, target });
+      dias.set(k, lista);
+    }
+  }
+  for (const lista of dias.values()) lista.sort((a, b) => a.post.scheduled_for.localeCompare(b.post.scheduled_for));
+  return dias;
 }
 
 /** Os quadros do mês, de domingo a sábado: `null` é o espaço antes do dia 1. */
@@ -73,4 +91,24 @@ export function horaSugerida(dia: Date, agora: Date): string | null {
 export function diaDeEntrada(ano: number, mes: number, hoje: Date, temPost: (dia: number) => boolean): number {
   if (hoje.getFullYear() === ano && hoje.getMonth() === mes) return hoje.getDate();
   return quadrosDoMes(ano, mes).find((d): d is number => d !== null && temPost(d)) ?? 1;
+}
+
+/** Os sete dias da semana de `d`, de domingo a sábado. `semanas` anda pra frente ou pra trás. */
+export function diasDaSemana(d: Date, semanas = 0): Date[] {
+  const domingo = d.getDate() - d.getDay() + semanas * 7;
+  return Array.from({ length: 7 }, (_, i) => new Date(d.getFullYear(), d.getMonth(), domingo + i));
+}
+
+/** "6 a 12 de dezembro", ou "27 dez a 2 jan" quando a semana pega dois meses. */
+export function nomeDaSemana(dias: Date[]): string {
+  const [a, b] = [dias[0], dias[dias.length - 1]];
+  if (a.getMonth() === b.getMonth()) return `${a.getDate()} a ${b.getDate()} de ${MESES[a.getMonth()]}`;
+  const curto = (d: Date) => `${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)}`;
+  return `${curto(a)} a ${curto(b)}`;
+}
+
+/** O dia que abre escolhido numa semana (0 é domingo), pela regra do mês: hoje, o primeiro com post, ou domingo. */
+export function diaDeEntradaDaSemana(dias: Date[], hoje: Date, temPost: (dia: Date) => boolean): number {
+  const deHoje = dias.findIndex((d) => dayKey(d) === dayKey(hoje));
+  return deHoje !== -1 ? deHoje : Math.max(0, dias.findIndex(temPost));
 }
