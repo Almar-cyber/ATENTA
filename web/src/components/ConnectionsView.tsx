@@ -7,6 +7,7 @@ import { PLATFORMS, PLATFORM_LABELS } from '@/lib/platforms';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardTitle } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { ViewHeader } from '@/components/ui/view-header';
 import { PlatformAvatar } from './PlatformAvatar';
 
@@ -57,7 +58,7 @@ function CartaoLinha({
 }
 
 export function ConnectionsView({ onBack }: { onBack: () => void }) {
-  const { accounts, reload } = useScheduler();
+  const { accounts, reload, loading, erro } = useScheduler();
   const [busy, setBusy] = useState<string | null>(null);
   const contas = PLATFORMS.flatMap((p) => accounts.filter((a) => a.platform === p));
   const temMeta = accounts.some((a) => PAR_DA_META[a.platform] && a.status !== 'disabled');
@@ -90,6 +91,14 @@ export function ConnectionsView({ onBack }: { onBack: () => void }) {
 
       <CardContent className="min-h-0 flex-1 overflow-auto">
         <div className="space-y-6 pb-2">
+          {/* Sem isto, falha ao carregar era idêntica a "nenhuma conta conectada", e a pessoa
+              conectava de novo o que já estava conectado. */}
+          {loading && erro && (
+            <EmptyState size="sm" title="Não consegui carregar suas contas">
+              Elas continuam conectadas, não precisa conectar de novo. {erro}
+            </EmptyState>
+          )}
+
           {contas.length > 0 && (
             <section>
               <h3 className={TITULO}>Suas contas</h3>

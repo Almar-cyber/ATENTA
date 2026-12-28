@@ -48,7 +48,7 @@ export function GridPlanner({
   onOpen: (s: DialogSelection) => void;
   onOpenConnections: () => void;
 }) {
-  const { reload, accounts, posts: postsDoStore, loading } = useScheduler();
+  const { reload, accounts, posts: postsDoStore, loading, erro } = useScheduler();
 
   // A CONTA DESTA GRADE. Uma grade é um PERFIL — mostrar dois Instagons no mesmo quadriculado
   // desenharia um feed que nenhum dos dois vai ter. Quando há mais de um, a escolha vira um Select
@@ -496,7 +496,7 @@ export function GridPlanner({
   // O `loading` é o que impede isto de PISCAR: `accounts` nasce vazio, então sem ele toda visita
   // abria em "Nenhum Instagram conectado" por uma fração de segundo — um vazio que mente é pior que
   // nenhum.
-  if (loading) return null;
+  if (loading) return erro ? <EmptyState title="Não consegui carregar seu perfil">{erro}</EmptyState> : null;
   if (!igAccount) {
     // O recuo no celular vem daqui e não do <main>: esta tela tira o recuo dele pra o perfil
     // encostar nas bordas, e um card de estado vazio colado na borda da tela pareceria cortado.

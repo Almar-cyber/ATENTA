@@ -61,7 +61,7 @@ export function HomeView({
   // NotificationsBell): buscar de novo aqui criaria dois polls independentes que podem discordar
   // por uma fração de segundo. `metrics`/`followers` continuam locais, com poll próprio de 30s,
   // porque só esta tela e o Insights precisam deles.
-  const { accounts, summary: resumo } = useScheduler();
+  const { accounts, summary: resumo, erro: erroDoResumo } = useScheduler();
   const [metrics, setMetrics] = useState<PostMetricRow[]>([]);
   const [followers, setFollowers] = useState<FollowerRow[]>([]);
   const [erro, setErro] = useState<string | null>(null);
@@ -103,6 +103,8 @@ export function HomeView({
       <CardContent className="min-h-0 flex-1 overflow-auto pb-6">
         {erro ? (
           <EmptyState title="Não consegui carregar o painel">{erro}</EmptyState>
+        ) : !resumo && erroDoResumo ? (
+          <EmptyState title="Não consegui carregar o painel">{erroDoResumo}</EmptyState>
         ) : !resumo ? (
           <EmptyState title="Carregando…" />
         ) : (

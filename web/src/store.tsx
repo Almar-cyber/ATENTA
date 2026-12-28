@@ -24,6 +24,9 @@ interface SchedulerState {
   summary: Summary | null;
   accountsById: Record<string, Account>;
   loading: boolean;
+  /** Por que a última busca falhou, ou null. Com `loading` ainda ligado, nada chegou até agora: sem
+   *  isto a tela ficava em "Carregando…" pra sempre e Conexões parecia não ter conta nenhuma. */
+  erro: string | null;
   filters: Filters;
   setFilters: (f: Partial<Filters>) => void;
   reload: () => Promise<void>;
@@ -37,6 +40,7 @@ export function SchedulerProvider({ children }: { children: ReactNode }) {
   const [tags, setTags] = useState<Tag[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
   const [filters, setFiltersState] = useState<Filters>({ status: '', platform: '', account: '' });
 
   // Keep the latest server-side filters (status/platform) in a ref so the polling interval reads
@@ -48,7 +52,14 @@ export function SchedulerProvider({ children }: { children: ReactNode }) {
     const f = filtersRef.current;
     // Uma requisição, não quatro: /api/state devolve contas+agenda+pilares+resumo juntos. O poll
     // é quem mais consome requisição do Worker, e requisição é o recurso contado do plano grátis.
-    const s = await getState({ status: f.status || undefined, platform: f.platform || undefined });
+    let s: Awaited<ReturnType<typeof getState>>;
+    try {
+      s = await getState({ status: f.status || undefined, platform: f.platform || undefined });
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : String(e));
+      throw e;
+    }
+    setErro(null);
     setAccounts(s.accounts);
     setPosts(s.posts);
     setTags(s.tags);
@@ -88,7 +99,7 @@ export function SchedulerProvider({ children }: { children: ReactNode }) {
   for (const a of accounts) accountsById[a.id] = a;
 
   return (
-    <Ctx.Provider value={{ accounts, posts, tags, summary, accountsById, loading, filters, setFilters, reload }}>
+    <Ctx.Provider value={{ accounts, posts, tags, summary, accountsById, loading, erro, filters, setFilters, reload }}>
       {children}
     </Ctx.Provider>
   );
