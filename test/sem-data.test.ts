@@ -198,6 +198,19 @@ describe('rascunho sem data', () => {
     expect((await post(naFila)).scheduled_for).toBe(futuro);
   });
 
+  it('reordenar troca os horários entre os posts, sem inventar nem perder nenhum', async () => {
+    const quando = [horas(3), horas(4), horas(5)];
+    const ids = [];
+    for (const q of quando) ids.push(await criar({ scheduled_for: q }));
+
+    // O último passa pro começo: o primeiro da lista fica com o horário mais cedo.
+    const res = await api('/api/posts/reschedule', 'POST', { ordered_post_ids: [ids[2], ids[0], ids[1]] });
+    expect(res.status).toBe(200);
+    expect((await post(ids[2])).scheduled_for).toBe(quando[0]);
+    expect((await post(ids[0])).scheduled_for).toBe(quando[1]);
+    expect((await post(ids[1])).scheduled_for).toBe(quando[2]);
+  });
+
   describe('editar', () => {
     it('continua sem data se ninguém escolheu uma', async () => {
       const id = await criar();

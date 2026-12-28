@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { DragEvent } from 'react';
 import { motion } from 'motion/react';
 import { CalendarPlus, Clapperboard, Grid3x3, HelpCircle, ImagePlus, ImageIcon, Layers, Lightbulb, Loader2, PenLine, Plus, Undo2, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -18,14 +17,13 @@ import {
   uploadMedia,
 } from '@/lib/api';
 import { videoPosterUrl } from '@/lib/useMediaUrl';
-import { destinoDaPeca, planGridOrder, moveItem } from '@/lib/gridOrder';
+import { aplicarPlano, destinoDaPeca, planGridOrder, moveItem } from '@/lib/gridOrder';
 import { usePressDrag } from '@/lib/usePressDrag';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { buildReelTiles, buildTiles } from '@/lib/gridTiles';
 import { useFeedDoPerfil } from '@/lib/feedDoPerfil';
 import { lembrarPerfil, perfilDaVez, perfilLembrado } from '@/lib/perfilEscolhido';
 import { montarAnel } from '@/lib/storyRing';
-import type { Tile } from '@/lib/gridTiles';
 import type { Movable } from '@/lib/gridOrder';
 import { useScheduler } from '@/store';
 import { IdeaSidebar } from './IdeaSidebar';
@@ -83,9 +81,16 @@ export function GridPlanner({
   // que mostra: Instagram, todos os status.
   // `null` = ainda não chegou, que é diferente de "não tem": é o que segura o lugar da próxima peça.
   const [posts, setPosts] = useState<Post[] | null>(null);
+  // ARRASTAR MUDA A TELA NA HORA E GRAVA POR TRÁS. Uma resposta pedida antes do arraste traria a ordem
+  // antiga de volta por um instante: `rodada` muda a cada arranjo, e resposta de outra rodada, ou que chega
+  // com gravação pendente, é jogada fora. Quem termina de gravar busca de novo.
+  const rodada = useRef(0);
+  const gravando = useRef(0);
+  const filaDeGravacao = useRef<Promise<void>>(Promise.resolve());
   const refreshPosts = useCallback(async () => {
+    const minha = rodada.current;
     const r = await getPosts({ platform: 'instagram' });
-    setPosts(r.posts ?? []);
+    if (minha === rodada.current && !gravando.current) setPosts(r.posts ?? []);
   }, []);
   // `postsDoStore` na dependência é de propósito, e não é a lista que a grade usa: a identidade
   // dela muda a cada poll do store (60s, pausado com a aba oculta) e a cada mutação de qualquer
@@ -102,8 +107,9 @@ export function GridPlanner({
   const [ideiasBuscadas, setPreviews] = useState<GridPreview[] | null>(null);
   const previews = useMemo(() => ideiasBuscadas ?? [], [ideiasBuscadas]);
   const refreshPreviews = useCallback(async () => {
+    const minha = rodada.current;
     const r = await getGridPreviews('instagram');
-    setPreviews(r.previews ?? []);
+    if (minha === rodada.current && !gravando.current) setPreviews(r.previews ?? []);
   }, []);
   useEffect(() => {
     refreshPreviews().catch((e) => console.error(e));
@@ -122,7 +128,6 @@ export function GridPlanner({
   const abaEscolhida = aba ?? (igAccount ? 'grade' : 'ideias');
   const abaAtual = (largo && abaEscolhida === 'ideias') || (!igAccount && abaEscolhida === 'reels') ? 'grade' : abaEscolhida;
   const [undo, setUndo] = useState<Movable[] | null>(null);
-  const dragKey = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Só os destinos da conta escolhida chegam na montagem: `buildTiles` filtra por REDE, não por
@@ -158,52 +163,72 @@ export function GridPlanner({
     [movableTiles]
   );
 
-  // Grava um arranjo novo: os posts só permutam entre si os horários que já tinham (é o servidor
-  // que faz isso, em /api/posts/reschedule); as ideias, que não têm horário de publicação, só
-  // recebem um `sort_at` interpolado entre os vizinhos.
-  async function applyArrangement(next: Movable[], snapshot: Movable[] | null, okMsg: string) {
-    const plan = planGridOrder(next);
-    const currentSortAt = new Map(previews.map((p) => [p.id, p.sort_at]));
-    const changedPreviews = Object.entries(plan.previewAt).filter(([id, at]) => currentSortAt.get(id) !== at);
-    try {
-      // A grade é mais-novo-primeiro e o servidor dá o horário mais cedo ao primeiro id — daí o reverse.
-      if (plan.postOrder.length > 1) await reschedule(plan.postOrder.slice().reverse());
-      await Promise.all(changedPreviews.map(([id, at]) => updateGridPreview(id, { sort_at: at })));
-      setUndo(snapshot);
-      await Promise.all([reload(), refreshPosts(), refreshPreviews()]);
-      toast.success(okMsg);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
-    }
-  }
+  // Um arranjo novo: os posts só permutam entre si os horários que já tinham (é o servidor que faz isso, em
+  // /api/posts/reschedule); as ideias, que não têm horário de publicação, só recebem um `sort_at`
+  // interpolado entre os vizinhos.
+  //
+  // A tela muda JÁ, com o mesmo plano que vai pro servidor. Antes ela esperava a gravação e mais três
+  // buscas, e a peça solta voltava pro lugar antigo por um ou dois segundos antes de ir pro novo.
+  function applyArrangement(next: Movable[], snapshot: Movable[] | null, okMsg: string) {
+    const horaAtual = new Map((posts ?? []).map((p) => [p.id, p.scheduled_for]));
+    const lugarAtual = new Map(previews.map((p) => [p.id, p.sort_at]));
+    // O Desfazer guarda um arranjo de antes: vale a ORDEM dele, com os horários de agora, e sem o que saiu.
+    const agora = next.flatMap((m) => {
+      const at = (m.kind === 'post' ? horaAtual : lugarAtual).get(m.id);
+      return at === undefined ? [] : [{ ...m, at }];
+    });
+    const plan = planGridOrder(agora);
+    const mudouHorario = plan.postOrder.some((id) => plan.postAt[id] !== horaAtual.get(id));
+    const mudaram = Object.entries(plan.previewAt).filter(([id, at]) => lugarAtual.get(id) !== at);
 
-  // O QUE ACONTECE AO SOLTAR — um só, pros dois gestos: o drag nativo do HTML (ponteiro) e o
-  // pressionar-e-arrastar do toque (`usePressDrag`). Eles diferem só em COMO chegam aqui.
-  const mover = useCallback(
-    (fromKey: string, toKey: string) => {
-      if (!fromKey || fromKey === toKey) return;
-      const destino = destinoDaPeca(movableTiles.map((t) => t.key), fromKey, toKey);
-      if (!destino) {
-        // Só acontece ao soltar num publicado a peça que já é a mais perto dele. Silêncio aqui parecia
-        // "o arrastar não funciona", e não é erro de ninguém: é onde ela pode ficar.
-        toast.info('Ela já está no lugar certo: o que ainda vai sair fica na frente do que já foi publicado.');
-        return;
+    const antes = { posts, ideias: ideiasBuscadas, undo };
+    const depois = aplicarPlano(posts ?? [], previews, plan);
+    rodada.current++;
+    gravando.current++;
+    if (posts) setPosts(depois.posts);
+    if (ideiasBuscadas) setPreviews(depois.ideias);
+    setUndo(snapshot);
+
+    // Uma gravação de cada vez, na ordem dos arrastes: duas trocas ao mesmo tempo no servidor poderiam
+    // terminar com a primeira valendo.
+    filaDeGravacao.current = filaDeGravacao.current.then(async () => {
+      try {
+        // A grade é mais-novo-primeiro e o servidor dá o horário mais cedo ao primeiro id — daí o reverse.
+        if (mudouHorario) await reschedule(plan.postOrder.slice().reverse());
+        await Promise.all(mudaram.map(([id, at]) => updateGridPreview(id, { sort_at: at })));
+        toast.success(okMsg, { id: 'ordem-da-grade' });
+      } catch (err) {
+        // Não gravou, então a tela não pode dizer que gravou. Com outro arraste esperando a vez, quem acerta
+        // a tela é a busca do fim.
+        if (gravando.current === 1) {
+          setPosts(antes.posts);
+          setPreviews(antes.ideias);
+          setUndo(antes.undo);
+        }
+        toast.error(err instanceof Error ? err.message : String(err));
+      } finally {
+        gravando.current--;
       }
-      applyArrangement(moveItem(movable, destino.de, destino.pra), movable, 'Ordem atualizada.');
-    },
-    // `applyArrangement` fica de fora de propósito: ela é redeclarada a cada render e só fecha
-    // sobre `previews`/`reload`, que não mudam o resultado de um arraste em andamento. Entrar aqui
-    // faria esta função trocar de identidade toda hora, sem ganho nenhum.
-    [movableTiles, movable]
-  );
-
-  const toque = usePressDrag(mover);
-
-  function onDrop(toKey: string) {
-    const fromKey = dragKey.current;
-    dragKey.current = null;
-    if (fromKey) mover(fromKey, toKey);
+      // O `reload` renova o store, e é a mudança dele que rebusca os posts daqui.
+      if (!gravando.current) await Promise.all([reload(), refreshPreviews()]).catch((e) => console.error(e));
+    });
   }
+
+  function mover(fromKey: string, toKey: string): boolean {
+    const destino = destinoDaPeca(movableTiles.map((t) => t.key), fromKey, toKey);
+    if (!destino) {
+      // Só acontece ao soltar num publicado a peça que já é a mais perto dele. Silêncio aqui parecia
+      // "o arrastar não funciona", e não é erro de ninguém: é onde ela pode ficar.
+      toast.info('Ela já está no lugar certo: o que ainda vai sair fica na frente do que já foi publicado.');
+      return false;
+    }
+    applyArrangement(moveItem(movable, destino.de, destino.pra), movable, 'Ordem atualizada.');
+    return true;
+  }
+  const arraste = usePressDrag(mover);
+  // O motion anima as peças quando a ORDEM muda (Desfazer, ideia nova), e só mede a página nesses momentos:
+  // sem isto ele mediria todas a cada render. Durante o arraste quem move é o `usePressDrag`.
+  const ordemNaTela = `${mostraProxima}|${tiles.map((t) => t.key).join('|')}`;
 
   async function onAddPreviews(files: FileList | null) {
     if (!files?.length) return;
@@ -280,31 +305,10 @@ export function GridPlanner({
     else requestCompose({ accountId: igAccount.id, format });
   }
 
-  const dragProps = (tile: Tile) => ({
-    ...toque.itemProps(tile.key, tile.movable),
-    ...(tile.movable
-      ? {
-          draggable: toque.arrasteNativo,
-          onDragStart: () => (dragKey.current = tile.key),
-          onDragOver: (e: DragEvent) => e.preventDefault(),
-          onDrop: () => onDrop(tile.key),
-        }
-      : { onDragOver: (e: React.DragEvent) => e.preventDefault(), onDrop: () => onDrop(tile.key) }),
-  });
-
-  // O gesto de toque não tem imagem de arraste como o do desktop, então o estado tem que aparecer
-  // na própria peça: a que está na mão apaga e encolhe, a que vai receber ganha o contorno.
-  const dragClasses = (tile: Tile) =>
-    toque.pegou === tile.key
-      ? 'scale-95 opacity-50'
-      : toque.pegou && toque.sobre === tile.key
-        ? 'outline outline-2 outline-offset-[-2px] outline-brand'
-        : '';
-
   // A GRADE, montada uma vez e posta onde a aba mandar.
   const grade = (
     <>
-    <div ref={toque.containerRef} className="grid grid-cols-3 gap-0.5" aria-busy={buscandoFeed}>
+    <div ref={arraste.containerRef} className="grid grid-cols-3 gap-0.5" aria-busy={buscandoFeed}>
       {mostraProxima && (
         <MenuDaPeca onCriar={criar} onFoto={() => fileRef.current?.click()}>
           <button
@@ -327,9 +331,10 @@ export function GridPlanner({
           return (
             <motion.div
               layout
+              layoutDependency={ordemNaTela}
               key={tile.key}
-              {...dragProps(tile)}
-              className={`group relative aspect-[3/4] cursor-grab overflow-hidden border-2 border-dashed border-brand bg-muted transition-transform active:cursor-grabbing ${dragClasses(tile)}`}
+              {...arraste.itemProps(tile.key, tile.movable)}
+              className="group relative aspect-[3/4] cursor-grab overflow-hidden border-2 border-dashed border-brand bg-muted"
             >
               {preview.public_url ? (
                 isVideoMime(preview.mime_type) ? (
@@ -351,7 +356,7 @@ export function GridPlanner({
                 <button
                   type="button"
                   title="Agendar esta mídia"
-                  onClick={() => !toque.consumiuClique() && onSchedulePreview(preview)}
+                  onClick={() => onSchedulePreview(preview)}
                   className="flex items-center gap-1 rounded-md bg-white/90 p-1 text-xs font-semibold text-foreground hover:bg-white pointer-coarse:min-h-8 pointer-coarse:px-2"
                 >
                   <CalendarPlus className="size-3.5" />
@@ -376,13 +381,14 @@ export function GridPlanner({
           return (
             <motion.a
               layout
+              layoutDependency={ordemNaTela}
               key={tile.key}
               href={item.permalink ?? undefined}
               target="_blank"
               rel="noopener noreferrer"
               title={item.caption ?? 'Post publicado no Instagram'}
-              {...dragProps(tile)}
-              className={`relative block aspect-[3/4] overflow-hidden bg-muted transition-transform ${dragClasses(tile)}`}
+              {...arraste.itemProps(tile.key, tile.movable)}
+              className="relative block aspect-[3/4] overflow-hidden bg-muted"
             >
               {item.thumbnail_url ? (
                 <img src={item.thumbnail_url} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
@@ -405,14 +411,11 @@ export function GridPlanner({
         return (
           <motion.div
             layout
+            layoutDependency={ordemNaTela}
             key={tile.key}
-            {...dragProps(tile)}
-            // O navegador dispara um clique logo depois de soltar o dedo; sem esta guarda,
-            // terminar um arraste abriria o detalhe da peça que acabou de ser movida.
-            onClick={() => !toque.consumiuClique() && onOpen({ post, target })}
-            className={`group relative aspect-[3/4] overflow-hidden bg-muted transition-transform ${
-              published ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
-            } ${dragClasses(tile)}`}
+            {...arraste.itemProps(tile.key, tile.movable)}
+            onClick={() => onOpen({ post, target })}
+            className={`group relative aspect-[3/4] overflow-hidden bg-muted ${published ? 'cursor-pointer' : 'cursor-grab'}`}
           >
             <CapaDoPost target={target} feedThumb={tile.feedThumb} buscando={buscandoFeed} />
             <IconeDeCanto carrossel={target.media.length > 1} video={!!m && isVideoMime(m.mime_type)} />

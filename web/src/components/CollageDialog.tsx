@@ -41,8 +41,8 @@ interface Item {
   ajuste: Ajuste;
 }
 
-// Segurar parado esse tempo pega a foto pra trocar de caixa — o mesmo tempo do usePressDrag, pra o
-// gesto ser um só no app inteiro. Mexer antes disso é enquadrar.
+// Segurar parado esse tempo pega a foto pra trocar de caixa. Mais que no usePressDrag, porque aqui mexer
+// antes disso é ENQUADRAR: quem pousa o dedo e pensa um instante pegaria a foto sem querer.
 const SEGURAR_MS = 320;
 const TOLERANCIA_PX = 6;
 const PASSO_TECLADO = 0.05;

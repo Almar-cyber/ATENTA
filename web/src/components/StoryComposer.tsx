@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ComponentProps, DragEvent, ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { AlertTriangle, Crop, ImagePlus, LayoutPanelLeft, ScanLine, StickyNote, X } from 'lucide-react';
@@ -20,6 +20,7 @@ import type { QueuedMedia } from '@/lib/types';
 import type { MediaMetadata } from '@/lib/mediaMetadata';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { useMediaUrl, videoPosterUrl } from '@/lib/useMediaUrl';
+import { moveItem } from '@/lib/gridOrder';
 import { usePressDrag } from '@/lib/usePressDrag';
 import { CollageDialog } from './CollageDialog';
 import type { EstadoColagem, FotoColagem } from './CollageDialog';
@@ -44,8 +45,8 @@ import { barraDeStatusClara } from '@/lib/nativo';
  * - **O seletor de arquivos abre DENTRO do toque.** O editor fica sempre montado e clica no
  *   `<input type=file>` no mesmo instante em que ouve `requestStory` — o navegador ignora, sem
  *   erro, um seletor pedido fora do gesto (ver composer-bus). Cancelar a galeria não abre nada.
- * - **A fita de quadros reordena por toque** com o mesmo par do resto do app (`usePressDrag` +
- *   HTML5 no mouse), com `draggable` só no mouse — no iPhone o arraste do sistema cancela o nosso.
+ * - **A fita de quadros reordena com o mesmo gesto do resto do app** (`usePressDrag`), sem `draggable`:
+ *   no iPhone o arraste do sistema cancela o nosso.
  * - **Tocar numa miniatura PARA a prévia naquele quadro.** Andando sozinha, a prévia trocaria de
  *   Story no meio de um enquadramento.
  */
@@ -240,21 +241,18 @@ export function StoryComposer() {
     ir(Math.min(i, prox.length - 1));
   }
 
-  // Um só caminho de "soltou aqui", pros dois gestos — igual à fila de mídia do compositor. O quadro
-  // selecionado continua selecionado depois de mudar de lugar.
-  function mover(de: string, para: string) {
-    if (!de || de === para) return;
-    const prox = quadros.slice();
-    const a = prox.findIndex((q) => q.key === de);
-    const b = prox.findIndex((q) => q.key === para);
-    if (a === -1 || b === -1) return;
-    prox.splice(b, 0, prox.splice(a, 1)[0]);
+  // O quadro selecionado continua selecionado depois de mudar de lugar.
+  function mover(de: string, para: string): boolean {
+    const a = quadros.findIndex((q) => q.key === de);
+    const b = quadros.findIndex((q) => q.key === para);
+    if (a === -1 || b === -1 || a === b) return false;
+    const prox = moveItem(quadros, a, b);
     setQuadros(prox);
     const i = prox.findIndex((q) => q.key === atual?.key);
     if (i !== -1) ir(i);
+    return true;
   }
-  const toque = usePressDrag(mover);
-  const arrastando = useRef<string | null>(null);
+  const arraste = usePressDrag(mover);
 
   async function aplicarRecorte(key: string, recorte: File) {
     const item = quadros.find((q) => q.key === key);
@@ -563,7 +561,7 @@ export function StoryComposer() {
     : 'min(calc(100vw - 1.5rem), calc((100dvh - 11.5rem) * 9 / 16))';
 
   const fita = (
-    <div ref={toque.containerRef} className="flex min-w-0 items-center gap-2 overflow-x-auto px-1 py-2">
+    <div ref={arraste.containerRef} className="flex min-w-0 items-center gap-2 overflow-x-auto px-1 py-2">
       {quadros.map((q, i) => (
         <Miniatura
           key={q.key}
@@ -571,27 +569,8 @@ export function StoryComposer() {
           indice={i}
           ativa={q.key === atual?.key}
           aviso={!!problemas[i]}
-          classeArraste={
-            toque.pegou === q.key
-              ? 'scale-95 opacity-50'
-              : toque.pegou && toque.sobre === q.key
-                ? 'outline outline-2 outline-offset-2 outline-primary'
-                : ''
-          }
-          arraste={{
-            ...toque.itemProps(q.key, true),
-            draggable: toque.arrasteNativo,
-            onDragStart: () => (arrastando.current = q.key),
-            onDragOver: (e: DragEvent) => e.preventDefault(),
-            onDrop: () => {
-              if (arrastando.current) mover(arrastando.current, q.key);
-              arrastando.current = null;
-            },
-          }}
-          onTocar={() => {
-            if (toque.consumiuClique()) return;
-            ir(i);
-          }}
+          arraste={arraste.itemProps(q.key, true)}
+          onTocar={() => ir(i)}
           onRemover={() => remover(q.key)}
         />
       ))}
@@ -951,7 +930,6 @@ function Miniatura({
   ativa,
   aviso,
   arraste,
-  classeArraste,
   onTocar,
   onRemover,
 }: {
@@ -960,14 +938,13 @@ function Miniatura({
   ativa: boolean;
   aviso: boolean;
   arraste: ComponentProps<'div'> & { 'data-drag-key': string };
-  classeArraste: string;
   onTocar: () => void;
   onRemover: () => void;
 }) {
   const url = useMediaUrl(item);
   const video = isVideoMime(item.mime_type);
   return (
-    <div className={`relative shrink-0 transition-transform ${classeArraste}`} {...arraste}>
+    <div className="relative shrink-0" {...arraste}>
       <button
         type="button"
         onClick={onTocar}

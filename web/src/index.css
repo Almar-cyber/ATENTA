@@ -176,3 +176,39 @@
   -webkit-user-drag: none;
   pointer-events: none;
 }
+/* O arraste em si. As transições moram aqui e só existem DURANTE ele: uma `transition-transform` fixa na
+   peça brigava com o motion, que escreve o transform quadro a quadro, e tudo chegava atrasado. */
+:root { --arraste-ms: 180ms; }
+/* O dedo encostou e a peça ainda não foi pega: ela afunda, e a pessoa sabe que foi sentida. */
+[data-drag-tocando] {
+  scale: 0.96;
+  transition: scale 140ms ease-out 40ms;
+}
+/* As outras abrindo espaço. */
+[data-arrastando] [data-drag-key] {
+  transition: translate var(--arraste-ms) cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* Onde a peça vai cair. */
+[data-drag-lugar] {
+  opacity: 0.35;
+  outline: 2px dashed var(--brand);
+  outline-offset: -2px;
+}
+/* A peça na mão. */
+[data-drag-copia] {
+  z-index: 9999;
+  pointer-events: none;
+  will-change: translate;
+  transition: scale 140ms ease-out, box-shadow 140ms ease-out;
+}
+[data-drag-copia][data-na-mao] {
+  scale: 1.06;
+  box-shadow: 6px 6px 0 0 var(--brand);
+}
+html[data-arrastando],
+html[data-arrastando] * { cursor: grabbing !important; }
+@media (prefers-reduced-motion: reduce) {
+  [data-drag-tocando],
+  [data-arrastando] [data-drag-key],
+  [data-drag-copia] { transition: none; }
+}

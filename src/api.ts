@@ -1379,11 +1379,18 @@ async function reschedulePosts(request: Request, owner: string, env: Env): Promi
     }
   }
 
-  for (let i = 0; i < ids.length; i++) {
-    await env.DB.prepare(`update scheduled_posts set scheduled_for = ?, updated_at = ? where id = ? and owner_id = ?`)
-      .bind(slots[i], ts, ids[i], owner)
-      .run();
-  }
+  // Numa transação só: a pessoa espera uma ida ao banco em vez de uma por post, e uma falha no meio não deixa
+  // dois posts com o mesmo horário. Só grava quem mudou de horário.
+  const trocas = ids.flatMap((id, i) =>
+    antes.get(id) === slots[i]
+      ? []
+      : [
+          env.DB.prepare(
+            `update scheduled_posts set scheduled_for = ?, updated_at = ? where id = ? and owner_id = ?`
+          ).bind(slots[i], ts, id, owner),
+        ]
+  );
+  if (trocas.length) await env.DB.batch(trocas);
 
   return jsonResponse({ ok: true, reordered: ids.length });
 }
