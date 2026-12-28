@@ -34,7 +34,7 @@ export function recusaDefinitivaDaMeta(status: number, corpo: string): boolean {
   return code === 190 || code === 102 || code === 10 || (code >= 200 && code <= 299) || (code === 100 && error_subcode === 33);
 }
 
-function erroDaMeta(corpo: string): { code?: number; error_subcode?: number } {
+export function erroDaMeta(corpo: string): { code?: number; error_subcode?: number } {
   const erro = (safeParseJson(corpo) as { error?: { code?: unknown; error_subcode?: unknown } } | undefined)?.error;
   return {
     code: typeof erro?.code === 'number' ? erro.code : undefined,

@@ -3,6 +3,7 @@ import { metricsReady, missingMetricsScopes } from './lib/scopes.js';
 import { probeInstagramHistory, probeYoutubeHistory } from './metrics/probe.js';
 import { importInstagram, importYoutube } from './metrics/backfill.js';
 import { METRICS_NEVER } from './metrics/cadence.js';
+import { erroDaMeta } from './lib/metaAcesso.js';
 import { nowIso, rowToAccount, rowToMediaAsset } from './lib/db.js';
 import { getAccountTokens } from './lib/tokens.js';
 import { fetchWithRetry } from './lib/http.js';
@@ -1522,30 +1523,24 @@ async function getCommenters(accountId: string, owner: string, env: Env): Promis
   });
 }
 
-async function fetchInstagramFeed(account: Account, env: Env): Promise<FeedItem[]> {
-  const tokens = await getAccountTokens<{ access_token: string }>(env.DB, account.id, env.TOKEN_ENCRYPTION_KEY);
-  if (!tokens?.access_token || !account.external_account_id) return [];
-  const url =
-    `https://graph.facebook.com/v21.0/${account.external_account_id}/media` +
-    // `media_product_type` (FEED, REELS, STORY, AD) só existe no login pelo Facebook — que é o
-    // nosso — e está no mesmo `instagram_basic` dos outros campos.
-    `?fields=id,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,caption&limit=24` +
-    `&access_token=${encodeURIComponent(tokens.access_token)}`;
-  const res = await fetchWithRetry(url);
-  if (!res.ok) throw new Error(`instagram feed: ${res.status} ${await res.text()}`);
-  const json = (await res.json()) as {
-    data?: Array<{
-      id: string;
-      media_type?: string;
-      media_product_type?: string;
-      media_url?: string;
-      thumbnail_url?: string;
-      permalink?: string;
-      timestamp?: string;
-      caption?: string;
-    }>;
-  };
-  return (json.data ?? []).map((m) => ({
+const CAMPOS_FEED_IG =
+  // `media_product_type` (FEED, REELS, STORY, AD) só existe no login pelo Facebook — que é o nosso —
+  // e está no mesmo `instagram_basic` dos outros campos.
+  'id,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,caption';
+
+interface MidiaIg {
+  id: string;
+  media_type?: string;
+  media_product_type?: string;
+  media_url?: string;
+  thumbnail_url?: string;
+  permalink?: string;
+  timestamp?: string;
+  caption?: string;
+}
+
+function midiaParaFeedItem(m: MidiaIg): FeedItem {
+  return {
     id: m.id,
     // VIDEO usa thumbnail_url; imagem e carrossel usam media_url.
     thumbnail_url: m.thumbnail_url ?? m.media_url ?? null,
@@ -1555,7 +1550,77 @@ async function fetchInstagramFeed(account: Account, env: Env): Promise<FeedItem[
     is_video: m.media_type === 'VIDEO',
     is_reel: m.media_product_type === 'REELS',
     is_carousel: m.media_type === 'CAROUSEL_ALBUM',
-  }));
+  };
+}
+
+async function fetchInstagramFeed(account: Account, env: Env): Promise<FeedItem[]> {
+  const tokens = await getAccountTokens<{ access_token: string }>(env.DB, account.id, env.TOKEN_ENCRYPTION_KEY);
+  if (!tokens?.access_token || !account.external_account_id) return [];
+  const url =
+    `https://graph.facebook.com/v21.0/${account.external_account_id}/media` +
+    `?fields=${CAMPOS_FEED_IG}&limit=24&access_token=${encodeURIComponent(tokens.access_token)}`;
+  const [res, colabs] = await Promise.all([
+    fetchWithRetry(url),
+    fetchInstagramColabs(account, tokens.access_token, env),
+  ]);
+  if (!res.ok) throw new Error(`instagram feed: ${res.status} ${await res.text()}`);
+  const json = (await res.json()) as { data?: MidiaIg[]; paging?: { next?: string } };
+  const proprios = (json.data ?? []).map(midiaParaFeedItem);
+
+  // A colab só entra até onde a primeira página de `/media` enxerga. Mais antiga que isso, ela
+  // apareceria colada nos posts recentes com um buraco no meio (os próprios daquela época ficaram na
+  // página seguinte) — e a grade usa o item mais velho daqui como janela pra decidir se um Reel de
+  // teste já graduou (web/src/lib/gridTiles.ts), então ela também mentiria sobre isso. Sem página
+  // seguinte, `/media` devolveu o perfil inteiro e não há o que cortar.
+  const datas = proprios.map((i) => i.published_at).filter((d): d is string => !!d);
+  const corte = json.paging?.next && datas.length ? datas.reduce((a, b) => (a < b ? a : b)) : '';
+  const vistos = new Set(proprios.map((i) => i.id));
+  return proprios
+    .concat(colabs.filter((c) => !vistos.has(c.id) && (c.published_at ?? '') >= corte))
+    .sort((a, b) => ((a.published_at ?? '') < (b.published_at ?? '') ? 1 : -1));
+}
+
+/**
+ * As COLABS que outro perfil publicou e esta conta aceitou. No app elas ocupam lugar na grade dos
+ * dois perfis, mas `/media` é o que a conta PUBLICOU: a Meta entrega a colab alheia num endpoint à
+ * parte, que por sua vez não traz o que é da própria conta. Mesmo `instagram_basic` do feed.
+ *
+ * NUNCA lança: sem ela a grade fica incompleta, que é melhor do que nenhuma. O resultado vai pra
+ * `extra.colabs` (quantas vieram, ou o código da recusa, sem texto nem id) porque é só pelo banco
+ * que o workflow Inspecionar enxerga produção, e uma recusa calada seria igual a "não tem colab".
+ */
+async function fetchInstagramColabs(account: Account, token: string, env: Env): Promise<FeedItem[]> {
+  let itens: FeedItem[] = [];
+  let resultado: string;
+  try {
+    const url =
+      `https://graph.facebook.com/v21.0/${account.external_account_id}/collaborative_media` +
+      `?fields=${CAMPOS_FEED_IG}&limit=50&access_token=${encodeURIComponent(token)}`;
+    // Uma tentativa a mais e teto de tempo: a grade espera por esta resposta.
+    const res = await fetchWithRetry(url, { signal: AbortSignal.timeout(6000) }, { retries: 1 });
+    const corpo = await res.text();
+    if (res.ok) {
+      const { data } = JSON.parse(corpo) as { data?: MidiaIg[] };
+      itens = (Array.isArray(data) ? data : []).map(midiaParaFeedItem);
+      resultado = String(itens.length);
+    } else {
+      const { code, error_subcode } = erroDaMeta(corpo);
+      resultado = `erro ${code ?? `http ${res.status}`}${error_subcode ? `/${error_subcode}` : ''}`;
+      console.error(`[colabs] instagram/${account.id} recusada (${resultado}): ${corpo}`);
+    }
+  } catch (err) {
+    resultado = 'erro sem resposta';
+    console.error(`[colabs] instagram/${account.id}:`, err);
+  }
+  // Só escreve quando muda: a tela busca o feed a cada visita.
+  await env.DB.prepare(
+    `update accounts set extra = json_set(coalesce(nullif(extra, ''), '{}'), '$.colabs', ?)
+      where id = ? and json_extract(coalesce(nullif(extra, ''), '{}'), '$.colabs') is not ?`
+  )
+    .bind(resultado, account.id, resultado)
+    .run()
+    .catch((err) => console.error(`[colabs] instagram/${account.id}: não deu pra anotar:`, err));
+  return itens;
 }
 
 async function fetchInstagramProfile(account: Account, env: Env): Promise<FeedProfile | null> {
