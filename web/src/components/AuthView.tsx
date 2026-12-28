@@ -40,7 +40,9 @@ const COPY: Record<Mode, { title: string; cta: string; alt: Mode; altLabel: stri
 };
 
 export function AuthView({ onAuthenticated }: { onAuthenticated: () => void }) {
-  const [mode, setMode] = useState<Mode>('in');
+  // Os botões "Comece grátis" da landing chegam com `?criar=1`: quem clicou ali não tem conta, e cair em
+  // "Entrar" pedia mais um clique (e uma senha que a pessoa não tem) logo na chegada.
+  const [mode, setMode] = useState<Mode>(() => (new URLSearchParams(window.location.search).get('criar') === '1' ? 'up' : 'in'));
   // `null` = ainda perguntando. Começa otimista só depois da resposta: enquanto não sabe, o botão
   // de criar conta fica quieto, em vez de piscar de "Criar conta" pra "Entrar na lista".
   const [signupOpen, setSignupOpen] = useState<boolean | null>(null);
@@ -102,9 +104,16 @@ export function AuthView({ onAuthenticated }: { onAuthenticated: () => void }) {
   // Falha aqui não trava a tela: sem resposta, assume fechado — que é o padrão do servidor. O erro
   // oposto seria pior (oferecer "criar conta" e a pessoa levar a recusa depois de digitar tudo).
   useEffect(() => {
+    const aoSaber = (aberto: boolean) => {
+      setSignupOpen(aberto);
+      // Veio da landing pra criar conta e o cadastro está fechado: a lista de espera é o caminho.
+      if (!aberto) setMode((m) => (m === 'up' ? 'wait' : m));
+    };
     getPublicConfig()
-      .then((c) => setSignupOpen(c.signup_open))
-      .catch(() => setSignupOpen(false));
+      .then((c) => aoSaber(c.signup_open))
+      .catch(() => aoSaber(false));
+    // O pedido vale pra esta chegada. Na URL, ele reabriria "Criar conta" pra quem sair da conta depois.
+    if (new URLSearchParams(window.location.search).get('criar') === '1') window.history.replaceState({}, '', '/app');
   }, []);
 
   const copy = COPY[mode];

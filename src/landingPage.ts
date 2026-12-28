@@ -107,10 +107,23 @@ const STYLE = `
   /* O botão vai pra DIREITA da barra, sempre: o margin-left automático come todo o espaço livre
      entre ele e o que vier antes. */
   .nav-cta { margin-left: auto; display: flex; align-items: center; gap: 1rem; }
-  .nav-cta .signin { display: none; color: var(--ink); text-decoration: none; font-weight: 600; font-size: 0.95rem; }
+  /* "Entrar" em toda largura. Ficava escondido no celular, e quem já tem conta só o achava no rodapé
+     ou entrava pelo "Comece grátis". O respiro em volta é área de toque (44px de altura). */
+  .nav-cta .signin {
+    color: var(--ink); text-decoration: none; font-weight: 600; font-size: 0.95rem;
+    padding: 0.65rem 0.25rem; white-space: nowrap;
+  }
+  /* Com "Entrar" ao lado, os vãos do desktop faziam o botão quebrar em duas linhas numa tela de 360. */
+  @media (max-width: 859px) {
+    .nav-in { gap: 0.5rem; }
+    .nav-cta { gap: 0.5rem; }
+    .nav-cta .cta.sm { font-size: 0.88rem; padding: 0.5em 0.9em; }
+  }
+  @media (max-width: 379px) {
+    .nav img, .nav .mark { height: 24px; }
+  }
   @media (min-width: 860px) {
     .nav-links { display: flex; }
-    .nav-cta .signin { display: inline; }
     /* Só no desktop o menu existe de verdade, e é ELE que passa a empurrar a barra: aí o botão
        larga o próprio automático e senta colado no menu.
        Esta regra estava FORA da media query, e como display:none NÃO tira o elemento do DOM, o
@@ -132,7 +145,7 @@ const STYLE = `
   .cta.sm { font-size: 0.92rem; padding: 0.5em 1.1em; box-shadow: 3px 3px 0 0 var(--brand); }
   .cta.sm:hover { box-shadow: 5px 5px 0 0 var(--brand); }
   /* Variante amarela. Os CTAs da página são brancos porque quase todos ficam sobre fundo branco, e
-     ali o amarelo brigaria com o realce de "hoje"/"mais escolhido". Dentro de um card colorido é o
+     ali o amarelo brigaria com o realce de "hoje". Dentro de um card colorido é o
      contrário: o branco some no lavanda. Variante, e não mudança na base, pra não restilizar os
      outros seis botões da página de tabela. */
   .cta.destaque { background: var(--primary); }
@@ -210,14 +223,10 @@ const STYLE = `
     position: relative; background: #fff; border: 3px solid var(--brand); border-radius: 1.25rem;
     padding: 1.75rem; display: flex; flex-direction: column; gap: 1rem;
   }
-  /* O plano pago levanta com a sombra deslocada, o mesmo sinal de "principal" que o painel usa nos
-     botões. Sem inventar cor nova: é a tinta roxa que já existe. */
+  /* O card levantado, com a sombra deslocada, é o do GRÁTIS: é o único que dá pra escolher hoje, e
+     esse é o mesmo sinal de "principal" que o painel usa nos botões. Quando a assinatura abrir, a
+     classe volta pro Pro junto com o botão dele. */
   .plano.destaque { box-shadow: 7px 7px 0 0 var(--brand); }
-  .plano .selo {
-    position: absolute; top: -0.85rem; left: 1.5rem; background: var(--primary); color: var(--ink);
-    border: 2px solid var(--brand); border-radius: 999px; padding: 0.15em 0.8em;
-    font-size: 0.75rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;
-  }
   .plano h3 { margin: 0; font-size: 1.05rem; letter-spacing: 0.1em; text-transform: uppercase; }
   .plano .preco { margin: 0; display: flex; align-items: baseline; gap: 0.45rem; }
   .plano .preco b { font-size: 2.6rem; line-height: 1; letter-spacing: -0.03em; }
@@ -229,9 +238,8 @@ const STYLE = `
     content: ""; position: absolute; left: 0; top: 0.45em; width: 0.7em; height: 0.35em;
     border-left: 3px solid var(--brand); border-bottom: 3px solid var(--brand); transform: rotate(-45deg);
   }
-  /* O CTA do plano pago vem AMARELO, não branco como os outros da página. No sistema do painel
-     (web/design.md) o amarelo é a cor de ação primária, e aqui existe exatamente uma decisão a
-     tomar — os dois botões brancos lado a lado pesavam igual e não diziam qual era qual.
+  /* O CTA dos planos vem AMARELO, não branco como os outros da página. No sistema do painel
+     (web/design.md) o amarelo é a cor de ação primária, e aqui existe exatamente uma ação a tomar.
      Referência de uso: o botão amarelo com sombra dura do cafellow.com.br. */
   .plano .cta { justify-content: center; }
   .plano.destaque .cta { background: var(--primary); }
@@ -778,7 +786,8 @@ const SCRIPT = `
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) {
         if (!j || !j.user) return;
-        document.querySelectorAll('a[href="/app"]').forEach(function (a) {
+        // Com ^=: os botões de começar levam /app?criar=1, que abre direto em criar conta.
+        document.querySelectorAll('a[href^="/app"]').forEach(function (a) {
           var texto = a.textContent.trim();
           if (texto === 'Entrar') {
             // O "Entrar" da barra fixa (.signin) senta ao lado do botão "Comece grátis" — os dois
@@ -1015,7 +1024,7 @@ export const FAQ = [
   },
   {
     q: 'Preciso colocar cartão para começar?',
-    a: 'Não. O plano gratuito é permanente e não pede cartão: uma conta conectada e cinco posts por mês, sem prazo para acabar. Você só paga se quiser passar desses limites, e aí escolhe, ninguém cobra sozinho.',
+    a: 'Não. O plano gratuito é permanente e não pede cartão: uma conta conectada e cinco posts por mês, sem prazo para acabar. A assinatura, para quem quiser passar desses limites, ainda não abriu. Quando abrir, você escolhe: ninguém cobra sozinho.',
   },
   {
     q: 'Quais redes posso conectar?',
@@ -1117,7 +1126,7 @@ export async function renderLandingPage(env: Env): Promise<string> {
     </div>
     <div class="nav-cta">
       <a class="signin" href="/app">Entrar</a>
-      <a class="cta sm" href="/app">Comece grátis</a>
+      <a class="cta sm" href="/app?criar=1">Comece grátis</a>
     </div>
   </div>
 </nav>
@@ -1137,7 +1146,7 @@ export async function renderLandingPage(env: Env): Promise<string> {
            mesma largura (ver .cta-bloco no CSS). -->
       <div class="cta-bloco">
       <div class="hero-actions" data-in style="--d:210ms">
-        <a class="cta" href="/app">Comece grátis ${ARROW}</a>
+        <a class="cta" href="/app?criar=1">Comece grátis ${ARROW}</a>
         <a class="cta ghost" href="#como-funciona">Ver como funciona</a>
       </div>
       <!-- O limite entra na frase de propósito. "Grátis, sem cartão" sozinho faz a pessoa entender
@@ -1340,7 +1349,7 @@ export async function renderLandingPage(env: Env): Promise<string> {
     </div>
 
     <div class="planos">
-      <div class="plano" data-reveal>
+      <div class="plano destaque" data-reveal>
         <h3>Grátis</h3>
         <p class="preco"><b>R$ 0</b><span>para sempre</span></p>
         <ul>
@@ -1349,12 +1358,13 @@ export async function renderLandingPage(env: Env): Promise<string> {
           <li>Grade do feed e pré-visualização</li>
           <li>30 dias de métricas</li>
         </ul>
-        <a class="cta ghost" href="/app">Começar grátis</a>
+        <a class="cta" href="/app?criar=1">Comece grátis</a>
         <p class="obs">Não pede cartão e não expira.</p>
       </div>
 
-      <div class="plano destaque" data-reveal style="--d:80ms">
-        <span class="selo">Mais escolhido</span>
+      <!-- Sem botão enquanto a assinatura não abre: ele prometeria um passo que não existe. O preço
+           fica, porque é o que a pessoa quer saber antes de começar no gratuito. -->
+      <div class="plano" data-reveal style="--d:80ms">
         <h3>Pro</h3>
         <p class="preco"><b id="preco-pro">R$ 39</b><span id="periodo-pro">por mês</span></p>
         <ul>
@@ -1364,8 +1374,8 @@ export async function renderLandingPage(env: Env): Promise<string> {
           <li>Pilares de conteúdo e quem comenta com você</li>
           <li>20 GB de arquivos</li>
         </ul>
-        <a class="cta" href="/app">Testar 7 dias grátis</a>
         <p class="obs" id="obs-pro">Ou R$ 390 por ano, dois meses grátis.</p>
+        <p class="obs"><b>A assinatura ainda não abriu.</b> Por enquanto, todo mundo começa no gratuito.</p>
       </div>
     </div>
 
@@ -1594,7 +1604,7 @@ export async function renderLandingPage(env: Env): Promise<string> {
   <div class="wrap final">
     <h2 data-reveal>Comece a planejar seu feed hoje</h2>
     <p class="lede" data-reveal style="--d:60ms">O plano gratuito não expira: 1 conta conectada e 5 posts por mês, sem cartão e sem fidelidade. Cresceu, você assina.</p>
-    <a class="cta" href="/app" data-reveal style="--d:120ms">Comece grátis ${ARROW}</a>
+    <a class="cta" href="/app?criar=1" data-reveal style="--d:120ms">Comece grátis ${ARROW}</a>
   </div>
 </section>
 
