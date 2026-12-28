@@ -176,6 +176,8 @@
   -webkit-user-drag: none;
   pointer-events: none;
 }
+/* Link também é arrastável pro sistema, e no iPhone segurá-lo o levanta e cancela o toque. */
+a[data-drag-key] { -webkit-user-drag: none; }
 /* O arraste em si. As transições moram aqui e só existem DURANTE ele: uma `transition-transform` fixa na
    peça brigava com o motion, que escreve o transform quadro a quadro, e tudo chegava atrasado. */
 :root { --arraste-ms: 180ms; }

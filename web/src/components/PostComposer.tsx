@@ -9,13 +9,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useScheduler } from '@/store';
 import { onPrefill, onPrefillDate, onEdit, onPrefillMedia, onCompose } from '@/lib/composer-bus';
-import { createPost, fetchMediaFile, updatePost, uploadMedia } from '@/lib/api';
+import { createPost, fetchMediaFile, getPostInteiro, updatePost, uploadMedia } from '@/lib/api';
 import { STORY_GAP_MINUTES, criarSequenciaDeStories, subirFila } from '@/lib/stories';
 import type { CreatePostPayload } from '@/lib/api';
 import { fmtBytes, fmtDateTime, fmtDuration, isoToLocalInput, localToIso } from '@/lib/format';
 import { readMediaMetadata } from '@/lib/mediaMetadata';
+import { podeEditar } from '@/lib/opcoesDaPeca';
 import { useMediaUrl } from '@/lib/useMediaUrl';
-import type { QueuedMedia } from '@/lib/types';
+import type { Post, QueuedMedia } from '@/lib/types';
 import {
   ALLOWED_MIME_TYPES,
   INSTAGRAM_STORY_VIDEO_LIMITS,
@@ -191,8 +192,24 @@ export function PostComposer({
 
   // Load an existing post into the form for in-place editing ("editar"), across ALL its targets
   // — unlike onPrefill (duplicar) above, which only prefills from the single target clicked.
+  //
+  // O POST É BUSCADO DE NOVO, inteiro. Quem pediu pode ter só metade: o Planejar lista só os destinos do
+  // Instagram daquele perfil, e a Agenda só os do filtro ligado. Como salvar refaz os destinos a partir
+  // do que está marcado aqui, editar pela grade um post de Instagram e Facebook apagava o do Facebook,
+  // sem nada na tela dizendo.
+  const pedidoDeEdicao = useRef(0);
   useEffect(() => {
-    return onEdit(({ post }) => {
+    return onEdit(async (pedido) => {
+      const este = ++pedidoDeEdicao.current;
+      let post: Post;
+      try {
+        post = await getPostInteiro(pedido.post.id);
+      } catch (err) {
+        return aviso.erro(err);
+      }
+      if (este !== pedidoDeEdicao.current) return;
+      // O servidor recusaria só no fim, com o formulário todo preenchido.
+      if (!podeEditar(post)) return aviso.erro('Este post já saiu em uma das redes, e por isso não dá mais pra editar.');
       setEditingPostId(post.id);
       setEditando({
         rascunho: post.targets.every((t) => t.status !== 'queued'),

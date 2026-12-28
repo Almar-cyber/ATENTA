@@ -58,14 +58,16 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  overlayClassName,
   onInteractOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  overlayClassName?: string
 }) {
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay className={overlayClassName} />
       {/* Centralizado na área que o iPhone deixa livre, não na tela inteira: no app (web/ios) a página
           vai de borda a borda, e o meio da tela fica mais perto do relógio que da barra de início.
           No navegador os dois env() são zero e é o centro de sempre. */}

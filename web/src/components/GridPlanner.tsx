@@ -6,7 +6,7 @@ import type { Account, GridPreview, Post, Target } from '@/lib/types';
 import { ALLOWED_MIME_TYPES, isVideoMime } from '@/lib/platforms';
 import { fmtDateTime } from '@/lib/format';
 import { readMediaMetadata } from '@/lib/mediaMetadata';
-import { requestCompose, requestPrefillMedia, requestStory } from '@/lib/composer-bus';
+import { requestCompose, requestEdit, requestPrefill, requestPrefillMedia, requestStory } from '@/lib/composer-bus';
 import {
   createGridPreview,
   deleteGridPreview,
@@ -21,6 +21,9 @@ import { aplicarPlano, destinoDaPeca, planGridOrder, moveItem } from '@/lib/grid
 import { usePressDrag } from '@/lib/usePressDrag';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { buildReelTiles, buildTiles } from '@/lib/gridTiles';
+import type { Tile } from '@/lib/gridTiles';
+import { linkDaPeca } from '@/lib/opcoesDaPeca';
+import type { Opcao } from '@/lib/opcoesDaPeca';
 import { useFeedDoPerfil } from '@/lib/feedDoPerfil';
 import { lembrarPerfil, perfilDaVez, perfilLembrado } from '@/lib/perfilEscolhido';
 import { montarAnel } from '@/lib/storyRing';
@@ -29,6 +32,10 @@ import { useScheduler } from '@/store';
 import { IdeaSidebar } from './IdeaSidebar';
 import { InstagramProfileHeader } from './InstagramProfileHeader';
 import { PerfilSemConta } from './PerfilSemConta';
+import { PecaGrande } from './PecaGrande';
+import type { PecaAberta } from './PecaGrande';
+import { useExcluirPost } from './ExcluirPostDialog';
+import { useMandarPraFila } from './PraFila';
 import type { FormatoCriar } from './InstagramProfileHeader';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -226,7 +233,42 @@ export function GridPlanner({
     applyArrangement(moveItem(movable, destino.de, destino.pra), movable);
     return true;
   }
-  const arraste = usePressDrag(mover, MOTIVO_DO_PUBLICADO);
+  // SEGURAR PARADO abre a peça grande, com o que dá pra fazer com ela (ver PecaGrande). Mexeu, volta a ser
+  // arraste. Vale também pro publicado, que não se move, e pra aba Reels, que não reordena.
+  const [grande, setGrande] = useState<PecaAberta | null>(null);
+  const [grandeAberta, setGrandeAberta] = useState(false);
+  function abrirGrande(key: string, el: HTMLElement) {
+    const tile = [...tiles, ...reelTiles].find((t) => t.key === key);
+    if (!tile) return null;
+    const { left, top, width, height } = el.getBoundingClientRect();
+    setGrande({ tile, caixa: { left, top, width, height } });
+    setGrandeAberta(true);
+    return () => setGrandeAberta(false);
+  }
+  const arraste = usePressDrag(mover, { motivoDaFixa: MOTIVO_DO_PUBLICADO, aoSegurar: abrirGrande });
+  const segurarNosReels = usePressDrag(() => false, { aoSegurar: abrirGrande });
+  const { mandar, seletor } = useMandarPraFila();
+  const { excluir, confirmacao } = useExcluirPost();
+
+  function fazer(opcao: Opcao, tile: Tile) {
+    setGrandeAberta(false);
+    if (opcao === 'instagram') {
+      const link = linkDaPeca(tile);
+      if (link) window.open(link, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (tile.kind === 'preview') {
+      if (opcao === 'agendar') onSchedulePreview(tile.preview);
+      else if (opcao === 'remover') void onRemovePreview(tile.preview);
+      return;
+    }
+    if (tile.kind !== 'post') return;
+    const { post, target } = tile;
+    if (opcao === 'editar') requestEdit({ post });
+    else if (opcao === 'duplicar') requestPrefill({ post, target });
+    else if (opcao === 'fila') mandar(post, target);
+    else if (opcao === 'excluir') excluir(post, target);
+  }
   // O motion anima as peças quando a ORDEM muda (Desfazer, ideia nova), e só mede a página nesses momentos:
   // sem isto ele mediria todas a cada render. Durante o arraste quem move é o `usePressDrag`.
   const ordemNaTela = `${mostraProxima}|${tiles.map((t) => t.key).join('|')}`;
@@ -352,7 +394,7 @@ export function GridPlanner({
                 ideia
               </span>
               {/* No toque não existe hover: os botões ficavam invisíveis e respondendo, e um toque no pé
-                  da ideia podia removê-la. Lá fica à vista só o Agendar; remover é na aba Ideias. */}
+                  da ideia podia removê-la. Lá fica à vista só o Agendar; remover é segurando a peça. */}
               <div className="absolute inset-x-0 bottom-0 flex justify-center gap-1 bg-gradient-to-t from-black/70 to-transparent px-1 pb-1 pt-4 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
                 <button
                   type="button"
@@ -477,7 +519,7 @@ export function GridPlanner({
   // arranjou no outro.
   const reels = (
     <>
-      <div className="grid grid-cols-3 gap-0.5">
+      <div ref={segurarNosReels.containerRef} className="grid grid-cols-3 gap-0.5">
         {reelTiles.map((tile) => {
           if (tile.kind === 'feed') {
             const { item } = tile;
@@ -488,6 +530,7 @@ export function GridPlanner({
                 target="_blank"
                 rel="noopener noreferrer"
                 title={item.caption ?? 'Reel publicado no Instagram'}
+                {...segurarNosReels.itemProps(tile.key, false)}
                 className="relative block aspect-[9/16] overflow-hidden bg-muted"
               >
                 {item.thumbnail_url ? (
@@ -509,6 +552,7 @@ export function GridPlanner({
             <button
               type="button"
               key={tile.key}
+              {...segurarNosReels.itemProps(tile.key, false)}
               onClick={() => onOpen({ post, target })}
               className="relative block aspect-[9/16] overflow-hidden bg-muted text-left"
             >
@@ -636,7 +680,11 @@ export function GridPlanner({
                 </PopoverTrigger>
                 <PopoverContent align="end" className="w-72 space-y-2 text-xs text-muted-foreground">
                   <p>
-                    <span className="font-medium text-foreground">Pressione e arraste para reordenar.</span> Os posts agendados só
+                    <span className="font-medium text-foreground">Segure uma peça pra ver grande</span> e editar, duplicar ou
+                    excluir. No computador, vale o clique direito.
+                  </p>
+                  <p>
+                    <span className="font-medium text-foreground">Segure e arraste pra reordenar.</span> Os posts agendados só
                     trocam entre si os horários que já têm — nenhuma data nova é inventada.
                   </p>
                   <p>As ideias entram entre eles sem ocupar horário nenhum.</p>
@@ -703,6 +751,10 @@ export function GridPlanner({
           <CardContent className="min-h-0 flex-1 overflow-y-auto pb-2">{ideias}</CardContent>
         </Card>
       )}
+
+      <PecaGrande peca={grande} aberta={grandeAberta} onFechar={() => setGrandeAberta(false)} onOpcao={fazer} />
+      {seletor}
+      {confirmacao}
     </div>
   );
 }

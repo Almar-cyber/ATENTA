@@ -233,6 +233,13 @@ export function getFollowers(): Promise<{ followers: FollowerRow[] }> {
   return req('/api/metrics/followers');
 }
 
+/** Um post com todos os destinos dele, seja qual for o filtro da lista de onde ele veio. */
+export async function getPostInteiro(id: string): Promise<Post> {
+  const { posts } = await req<{ posts: Post[] }>(`/api/posts?post_id=${encodeURIComponent(id)}`);
+  if (!posts[0]) throw new Error('Este post não existe mais.');
+  return posts[0];
+}
+
 export function getPosts(params: { status?: string; platform?: string; limit?: number } = {}): Promise<{ posts: Post[] }> {
   const q = new URLSearchParams();
   if (params.status) q.set('status', params.status);

@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import type { Post, Target } from '@/lib/types';
 import { PLATFORM_LABELS, statusMetaDe, igFormatOf, igTrialOf } from '@/lib/platforms';
 import { fmtDateTime } from '@/lib/format';
+import { podeEditar } from '@/lib/opcoesDaPeca';
 import { quandoDoPost } from '@/lib/quando';
 import { cancelTarget, reactivateTarget } from '@/lib/api';
 import { requestPrefill, requestEdit } from '@/lib/composer-bus';
@@ -23,9 +24,6 @@ export interface DialogSelection {
   target: Target;
 }
 
-// Espelha o guard do PATCH no servidor: cancelado e falhou continuam editáveis de propósito — é o
-// caso de reaproveitar a peça em vez de refazer.
-const EDITABLE = new Set<Target['status']>(['draft', 'queued', 'canceled', 'failed']);
 const REVIVABLE = new Set<Target['status']>(['canceled', 'failed', 'ambiguous']);
 
 export function PostDialog({
@@ -47,7 +45,7 @@ export function PostDialog({
   const status = target ? statusMetaDe(target) : null;
   // Same status logic as the server's PATCH guard — never show an edit affordance for a post
   // the server would reject anyway (one target past 'queued' locks the whole post).
-  const canEdit = post ? post.targets.every((t) => EDITABLE.has(t.status)) : false;
+  const canEdit = post ? podeEditar(post) : false;
   const revivable = target ? REVIVABLE.has(target.status) : false;
 
   // Story do "eu posto no app": marcou, e se outro já espera (o próximo quadro da sequência, ou um
