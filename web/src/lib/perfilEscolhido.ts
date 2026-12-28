@@ -3,8 +3,8 @@ import type { Account } from './types';
 /**
  * Qual Instagram a pessoa está olhando, lembrado entre visitas neste aparelho.
  *
- * O Planejar deixa trocar de perfil, e o Painel mostra o topo de UM deles. Sem lembrar, os dois
- * voltavam sempre pro primeiro da lista, e quem cuida de quatro perfis via no Painel o que não era o seu.
+ * O Planejar é a tela em que o app abre, e mostra UM perfil. Sem lembrar, ele voltava sempre pro primeiro
+ * da lista, e quem cuida de quatro perfis teria que escolher o seu em toda visita.
  */
 const CHAVE = 'atenta:perfil';
 
@@ -28,4 +28,16 @@ export function perfilLembrado(): string {
 export function perfilDaVez(accounts: Account[], preferido: string): Account | undefined {
   const ativos = accounts.filter((a) => a.platform === 'instagram' && a.status === 'active');
   return ativos.find((a) => a.id === preferido) ?? ativos[0];
+}
+
+/**
+ * Onde o app abre: no perfil de quem tem Instagram, no Painel de quem não tem.
+ *
+ * O Painel conta o que passou pelo ATENTA, e pra quem chega (ou ainda publica pelo app do Instagram)
+ * isso é quase nada. O perfil já nasce cheio, e é nele que se vê onde entra a próxima peça. Quem não tem
+ * Instagram, ou está com ele caído, abre no Painel: é lá que estão os primeiros passos e a pendência
+ * que manda reconectar.
+ */
+export function telaDeEntrada(accounts: Account[]): 'planner' | 'home' {
+  return perfilDaVez(accounts, '') ? 'planner' : 'home';
 }

@@ -198,7 +198,11 @@ O que dá pra fazer:
 
 ### Planejar (a grade do perfil, arrastável)
 
-**Planejar** é um destino próprio no cabeçalho — Painel · Agenda · Planejar · Insights — e não uma
+**É onde o app abre pra quem tem Instagram conectado**, já no seu perfil. Quem não tem abre no Painel, com os
+primeiros passos. Quando nada novo está planejado, o primeiro quadrado da grade é o lugar da **próxima peça**:
+tocar escolhe uma foto, e ela aparece no perfil antes de existir data ou legenda.
+
+**Planejar** é um destino próprio no cabeçalho — Planejar · Painel · Agenda · Insights — e não uma
 quarta aba da Agenda, que é onde nasceu. Duas das três peças que ele mostra não são post agendado
 (o publicado vem do feed real da conta, a ideia não tem data), o `IdeaSidebar` ao lado é uma
 funcionalidade inteira, e enquanto era aba ele herdava os **filtros da Agenda**: filtrar por

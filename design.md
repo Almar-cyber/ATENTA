@@ -348,5 +348,6 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | Espelho das regras no cliente | `web/src/lib/platforms.ts` |
 | O que cada rede pede pra conectar, em palavras (testado contra os escopos) | `web/src/lib/permissoes.ts` |
 | Primeiros passos do Painel | `web/src/lib/primeirosPassos.ts` |
+| Em que tela o app abre, e qual perfil o Planejar mostra | `web/src/lib/perfilEscolhido.ts` |
 | Matemática de reordenação da grade | `web/src/lib/gridOrder.ts` |
 | Design system visual | [`web/design.md`](web/design.md) |

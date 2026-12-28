@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { motion } from 'motion/react';
-import { ArrowRight, ChevronRight, Eye, Heart, Plus, Send, TrendingDown, TrendingUp } from 'lucide-react';
+import { ArrowRight, ChevronRight, Plus } from 'lucide-react';
 import type { FollowerRow, PostMetricRow, ProximoPost } from '@/lib/api';
 import { getFollowers, getMetrics } from '@/lib/api';
 import { PLATFORM_FORMATS } from '@/lib/platforms';
@@ -10,13 +10,11 @@ import { useScheduler } from '@/store';
 import { construirPendencias } from '@/lib/pendencias';
 import type { PainelDestino, Pendencia } from '@/lib/pendencias';
 import { primeirosPassos } from '@/lib/primeirosPassos';
-import { perfilDaVez, perfilLembrado } from '@/lib/perfilEscolhido';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ViewHeader } from '@/components/ui/view-header';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PlatformIcon } from './PlatformIcon';
-import { PerfilNoPainel } from './PerfilNoPainel';
 import { PrimeirosPassos } from './PrimeirosPassos';
 import { Thumb } from './Thumb';
 
@@ -104,8 +102,6 @@ export function HomeView({
 
   const publicados = resumo?.por_status.published ?? metrics?.length ?? 0;
   const saldo = desempenho.temSeguidores ? signed(desempenho.saldo) : '—';
-  // Os quatro no mesmo corpo: encolher só o que não cabe faria o maior número parecer o menos importante.
-  const numeroLongo = [n(desempenho.alcance), n(desempenho.curtidas), saldo, n(publicados)].some((v) => v.length > 6);
 
   const pendencias = useMemo(() => construirPendencias(resumo, accounts), [resumo, accounts]);
   // Enquanto faltar algum, os blocos que só teriam vazio pra mostrar saem: "Tudo em dia" seria
@@ -113,18 +109,6 @@ export function HomeView({
   const passos = useMemo(() => (resumo ? primeirosPassos(accounts, resumo.ja_agendou) : null), [resumo, accounts]);
   const tudoVazio = !passos && pendencias.length === 0 && resumo?.proximos.length === 0;
 
-  const instagram = perfilDaVez(accounts, perfilLembrado());
-  const perfil = instagram && resumo && (
-    <PerfilNoPainel
-      key={instagram.id}
-      account={instagram}
-      versao={JSON.stringify([resumo.por_status, resumo.proximos.map((p) => [p.target_id, p.scheduled_for])])}
-      className={CARD_BASE}
-      onAbrir={() => onIr({ tipo: 'planejar' })}
-    />
-  );
-  const perfilAoLado = !passos && !!perfil;
-  const gradeDeNumeros = `grid grid-cols-2 gap-3 ${perfilAoLado ? '' : 'lg:grid-cols-4'}`;
   const botaoAgendar = (
     <Button size="lg" className="w-full sm:w-auto" onClick={onNovoPost}>
       <Plus className="size-4" />
@@ -190,7 +174,6 @@ export function HomeView({
                   <Secao titulo="Primeiros passos">
                     <PrimeirosPassos
                       passos={passos}
-                      perfil={perfil}
                       onConectar={() => onIr({ tipo: 'conexoes' })}
                       onAgendar={onNovoPost}
                       onPlanejar={() => onIr({ tipo: 'planejar' })}
@@ -200,71 +183,55 @@ export function HomeView({
               </>
             )}
 
-            {/* O PERFIL VEM LOGO DEPOIS DAS PENDÊNCIAS, antes da fila: é ele que mostra pra que serve o resto,
-                e embaixo dela saía da tela do celular assim que houvesse um post agendado. O que está na
-                fila aparece nele também, com etiqueta. No computador, a fila e os números ficam ao lado.
-                Nos primeiros passos ele já está junto deles (`PrimeirosPassos`). */}
-            <div className={perfilAoLado ? 'grid gap-6 md:grid-cols-[20rem_minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)]' : undefined}>
-              {perfilAoLado && <Secao titulo="Seu perfil">{perfil}</Secao>}
-
-              <div className="min-w-0 space-y-6">
-                {(resumo.proximos.length > 0 || (!passos && !tudoVazio)) && (
-                  <Secao titulo="Sai a seguir">
-                    {resumo.proximos.length === 0 ? (
-                      <EmptyState art="tranquilo" size="linha" title="Nada na fila" action={botaoAgendar}>
-                        O que você agendar aparece aqui.
-                      </EmptyState>
-                    ) : (
-                      <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 ${perfilAoLado ? 'md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5' : 'lg:grid-cols-5'}`}>
-                        {resumo.proximos.map((p, i) => (
-                          <ProximoCard key={p.target_id} p={p} i={i} onAbrir={() => onAbrirPost(p.post_id, p.target_id)} />
-                        ))}
-                      </div>
-                    )}
-                  </Secao>
+            {(resumo.proximos.length > 0 || (!passos && !tudoVazio)) && (
+              <Secao titulo="Sai a seguir">
+                {resumo.proximos.length === 0 ? (
+                  <EmptyState art="tranquilo" size="linha" title="Nada na fila" action={botaoAgendar}>
+                    O que você agendar aparece aqui.
+                  </EmptyState>
+                ) : (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                    {resumo.proximos.map((p, i) => (
+                      <ProximoCard key={p.target_id} p={p} i={i} onAbrir={() => onAbrirPost(p.post_id, p.target_id)} />
+                    ))}
+                  </div>
                 )}
+              </Secao>
+            )}
 
-                {(!passos || (metrics?.length ?? 0) > 0) && (
-                  <Secao titulo="Como foi">
-                    {/* Sem nenhuma métrica ainda, três zeros dizem "seus posts não renderam nada" — que é
-                        falso e desanimador. Uma linha convidando pro Insights é honesta. */}
-                    {!metrics ? (
-                      <div className={gradeDeNumeros} role="status" aria-label="Carregando os números">
-                        {[0, 1, 2, 3].map((i) => (
-                          <div key={i} className="h-36 animate-pulse rounded-xl bg-muted" />
-                        ))}
-                      </div>
-                    ) : metrics.length === 0 ? (
-                      <LinhaInsights onIr={() => onIr({ tipo: 'insights' })}>
-                        Nenhuma métrica coletada ainda.
-                      </LinhaInsights>
-                    ) : (
-                      <div className="space-y-3">
-                        <div className={gradeDeNumeros}>
-                          <Numero icone={<Eye className="size-4" />} rotulo="Alcance" valor={n(desempenho.alcance)} longo={numeroLongo} />
-                          <Numero icone={<Heart className="size-4" />} rotulo="Curtidas" valor={n(desempenho.curtidas)} longo={numeroLongo} />
-                          <Numero
-                            icone={desempenho.saldo < 0 ? <TrendingDown className="size-4" /> : <TrendingUp className="size-4" />}
-                            rotulo="Saldo de seguidores"
-                            valor={saldo}
-                            longo={numeroLongo}
-                          />
-                          <Numero
-                            icone={<Send className="size-4" />}
-                            rotulo="Publicações"
-                            valor={n(publicados)}
-                            longo={numeroLongo}
-                          />
-                        </div>
-                        <LinhaInsights onIr={() => onIr({ tipo: 'insights' })}>
-                          Somando tudo o que já foi publicado.
-                        </LinhaInsights>
-                      </div>
-                    )}
-                  </Secao>
+            {(!passos || (metrics?.length ?? 0) > 0) && (
+              <Secao titulo="Como foi">
+                {/* Sem nenhuma métrica ainda, três zeros dizem "seus posts não renderam nada" — que é
+                    falso e desanimador. Uma linha convidando pro Insights é honesta. */}
+                {!metrics ? (
+                  <div className="h-44 animate-pulse rounded-xl bg-muted lg:h-36" role="status" aria-label="Carregando os números" />
+                ) : metrics.length === 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => onIr({ tipo: 'insights' })}
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground transition-colors hover:bg-muted/40"
+                  >
+                    Nenhuma métrica coletada ainda.
+                    <VerInsights />
+                  </button>
+                ) : (
+                  // UM cartão com os quatro números, e não quatro cartões: juntos eles são uma resposta só
+                  // ("como foi"), e levam todos ao mesmo lugar.
+                  <button type="button" onClick={() => onIr({ tipo: 'insights' })} className={`${CARD_BASE} border-brand bg-card text-left`}>
+                    <span className="grid grid-cols-2 gap-x-4 gap-y-5 p-4 lg:grid-cols-4">
+                      <Numero rotulo="Alcance" valor={n(desempenho.alcance)} />
+                      <Numero rotulo="Curtidas" valor={n(desempenho.curtidas)} />
+                      <Numero rotulo="Saldo de seguidores" valor={saldo} />
+                      <Numero rotulo="Publicações" valor={n(publicados)} />
+                    </span>
+                    <span className="flex items-center gap-2 border-t px-4 py-3 text-sm text-muted-foreground">
+                      Somando tudo até hoje
+                      <VerInsights />
+                    </span>
+                  </button>
                 )}
-              </div>
-            </div>
+              </Secao>
+            )}
           </div>
         )}
       </CardContent>
@@ -375,56 +342,21 @@ function Secao({ titulo, className, children }: { titulo: string; className?: st
   );
 }
 
-/**
- * Card estático: número sem hover nenhum, porque não navega — é assim que se distingue de um card
- * clicável num relance (ver web/design.md). Mesma composição do card de pendência.
- *
- * SEM altura mínima: a grade já iguala os cards de uma fileira pela altura do mais alto, então um
- * piso fixo só servia pra criar um vão de ar no meio dos que têm texto curto — foi exatamente o
- * que aconteceu com 13rem. Quem dá presença ao card é o corpo do número, não o espaço vazio.
- */
-function Numero({
-  icone,
-  rotulo,
-  valor,
-  longo,
-}: {
-  icone: ReactNode;
-  rotulo: string;
-  valor: string;
-  /** Algum dos números da fileira passa de 6 caracteres, que é o que cabe em corpo grande no celular. */
-  longo: boolean;
-}) {
+/** Um dos quatro números do cartão "Como foi". O corpo é fixo no que cabe em meia tela de 360px. */
+function Numero({ rotulo, valor }: { rotulo: string; valor: string }) {
   return (
-    <div className="flex h-full flex-col items-start gap-3 rounded-xl border-2 border-brand bg-card p-4 shadow-[3px_3px_0_0_var(--brand)]">
-      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary text-accent-foreground">
-        {icone}
-      </span>
-      <span className="mt-auto block leading-none">
-        {/* Em tela estreita o corpo acompanha a largura: o cartão tem meia tela, e o número não quebra. */}
-        <span
-          className={`block font-bold tabular-nums lg:text-4xl ${longo ? 'text-[min(1.5rem,5.6vw)]' : 'text-[min(2.25rem,8.8vw)]'}`}
-        >
-          {valor}
-        </span>
-        <span className="mt-1.5 block text-sm font-semibold leading-tight">{rotulo}</span>
-      </span>
-    </div>
+    <span className="block min-w-0 leading-none">
+      <span className="block text-2xl font-bold tabular-nums lg:text-4xl">{valor}</span>
+      <span className="mt-1.5 block text-sm text-muted-foreground">{rotulo}</span>
+    </span>
   );
 }
 
-function LinhaInsights({ children, onIr }: { children: ReactNode; onIr: () => void }) {
+function VerInsights() {
   return (
-    <button
-      type="button"
-      onClick={onIr}
-      className="flex w-full cursor-pointer items-center gap-2 rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground transition-colors hover:bg-muted/40"
-    >
-      {children}
-      <span className="ml-auto flex shrink-0 items-center gap-1 font-medium text-accent-foreground">
-        ver Insights
-        <ArrowRight className="size-3.5" />
-      </span>
-    </button>
+    <span className="ml-auto flex shrink-0 items-center gap-1 font-medium text-accent-foreground">
+      ver Insights
+      <ArrowRight className="size-3.5" />
+    </span>
   );
 }
