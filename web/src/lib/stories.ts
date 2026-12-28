@@ -57,8 +57,9 @@ export async function criarSequenciaDeStories({
   base: Omit<CreatePostPayload, 'scheduled_for' | 'target_account_ids' | 'media_asset_ids'>;
   contas: string[];
   midias: string[];
-  /** Quando sai o primeiro, em ms. */
-  inicio: number;
+  /** Quando sai o primeiro, em ms. `null` só em rascunho: a sequência fica sem data, e a ordem dela é
+   *  a de criação (por isso um de cada vez, e não em paralelo). */
+  inicio: number | null;
 }): Promise<void> {
   // Um Story só não é sequência: sai sem o id, como sempre saiu pelo compositor.
   const sequencia = midias.length > 1 ? crypto.randomUUID() : undefined;
@@ -66,7 +67,7 @@ export async function criarSequenciaDeStories({
     await createPost({
       ...base,
       instagram_format: 'story',
-      scheduled_for: new Date(inicio + i * STORY_GAP_MINUTES * 60_000).toISOString(),
+      scheduled_for: inicio === null ? undefined : new Date(inicio + i * STORY_GAP_MINUTES * 60_000).toISOString(),
       target_account_ids: contas,
       media_asset_ids: [midias[i]],
       instagram_story_sequence: sequencia,

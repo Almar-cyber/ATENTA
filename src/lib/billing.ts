@@ -12,8 +12,8 @@ import type { Env } from './env.js';
 // peça antes de publicar) na primeira sessão, não na terceira semana. Trial longo demais só adia a
 // decisão de quem já se convenceu, e dá tempo de esfriar pra quem não.
 //
-// Este número é PROMETIDO na landing ("Testar 7 dias grátis"): mudar aqui sem mudar lá é vender uma
-// coisa e entregar outra.
+// A landing NÃO promete isto: o botão "Testar 7 dias grátis" saiu em 12/2026, porque a assinatura ainda
+// não existe e não havia o que testar. Quando ela abrir, a promessa volta com este mesmo número.
 export const TRIAL_DAYS = 7;
 
 /** Limites do plano gratuito. Passar deles é o que motiva o upgrade. */

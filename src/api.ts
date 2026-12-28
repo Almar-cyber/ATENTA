@@ -7,7 +7,7 @@ import { erroDaMeta } from './lib/metaAcesso.js';
 import { nowIso, rowToAccount, rowToMediaAsset } from './lib/db.js';
 import { getAccountTokens } from './lib/tokens.js';
 import { fetchWithRetry } from './lib/http.js';
-import { buildAuthUrl, isOAuthPlatform, OAUTH_CLIENT_ID_ENV } from './lib/oauth-urls.js';
+import { buildAuthUrl, isOAuthPlatform, OAUTH_CLIENT_ID_ENV, OAUTH_PLATFORMS } from './lib/oauth-urls.js';
 import { encodeState, setStateCookie } from './lib/oauth-state.js';
 import { signupIsOpen } from './lib/env.js';
 import { AtendenteIndisponivel, MAX_PERGUNTA, responder } from './lib/atendente.js';
@@ -15,6 +15,7 @@ import { buscarExemplos, consumirCota, devolverCota, gerarLegenda, SemIA, TETO_D
 import { validarAvatar } from './lib/avatar.js';
 import { avisoDeLimite, FREE_LIMITS, limitesValemPara } from './lib/billing.js';
 import { createAuth } from './lib/auth-server.js';
+import { darData, FOLGA_DATA_ESCOLHIDA_MS, reservaSemData } from './lib/dataDoPost.js';
 import { apagarTudoDoDono } from './lib/excluirConta.js';
 import type { Env } from './lib/env.js';
 import type { Account, MediaAsset, Platform, PostTarget } from './lib/types.js';
@@ -200,7 +201,15 @@ export async function handleApiRequest(request: Request, url: URL, env: Env, own
   // junto no "Abrir no Instagram": desde 2023 o Instagram recusa o Story sem ele. Não é segredo (está
   // na URL de todo consentimento da Meta), mas mora num secret do Worker, e é por aqui que ele sai,
   // em vez de ser copiado pra dentro do app.
-  if (pathname === '/api/app' && method === 'GET') return jsonResponse({ meta_app_id: env.META_APP_ID || null });
+  //
+  // `redes` são as que têm credencial neste Worker. Sem ela, o Conectar só leva a um erro (é o caso do
+  // Pinterest hoje), então a tela de Conexões diz que ainda não dá em vez de oferecer o botão.
+  if (pathname === '/api/app' && method === 'GET') {
+    return jsonResponse({
+      meta_app_id: env.META_APP_ID || null,
+      redes: OAUTH_PLATFORMS.filter((r) => !!env[OAUTH_CLIENT_ID_ENV[r] as keyof Env]),
+    });
+  }
   // Upload em partes: o navegador fatia o arquivo, então nem o limite de corpo da requisição
   // (100MB no plano free) nem a memória do Worker (128MB) são atingidos por vídeos grandes.
   if (pathname === '/api/media/multipart/start' && method === 'POST') return multipartStart(request, owner, env);
@@ -263,7 +272,7 @@ export async function handleApiRequest(request: Request, url: URL, env: Env, own
   if (cancelMatch && method === 'POST') return cancelTarget(cancelMatch[1], owner, env);
 
   const queueMatch = /^\/api\/post-targets\/([^/]+)\/queue$/.exec(pathname);
-  if (queueMatch && method === 'POST') return queueTarget(queueMatch[1], owner, env);
+  if (queueMatch && method === 'POST') return queueTarget(queueMatch[1], request, owner, env);
 
   // Cancelado/falhou não é fim de linha: reativar devolve pra rascunho (não pra fila — a data
   // original já pode ter passado, e voltar direto pra fila publicaria na hora seguinte).
@@ -515,7 +524,9 @@ async function listAccounts(owner: string, env: Env): Promise<Response> {
     platform: r.platform,
     display_name: r.display_name,
     status: r.status,
-    extra: JSON.parse(r.extra || '{}'),
+    // `feed_ignorar` (os posts que a pessoa excluiu, ver deleteTarget) é da varredura do feed e cresce
+    // a cada exclusão; não há por que viajar em todo poll do painel.
+    extra: { ...JSON.parse(r.extra || '{}'), feed_ignorar: undefined },
     // Escopo NÃO sai daqui: é detalhe interno e o painel só precisa do veredito. O que sai é se a
     // conta consegue trazer métrica, e o que falta pra ela conseguir.
     metrics_ready: metricsReady(r.platform as Platform, r.scope),
@@ -530,6 +541,7 @@ interface PostTargetRow {
   title: string | null;
   body: string | null;
   scheduled_for: string;
+  sem_data: number;
   created_at: string;
   tag_id: string | null;
   tag_name: string | null;
@@ -570,7 +582,7 @@ async function listPosts(url: URL, owner: string, env: Env): Promise<Response> {
   const where = `where ${conditions.join(' and ')}`;
 
   const { results } = await env.DB.prepare(
-    `select sp.id as post_id, sp.title, sp.body, sp.scheduled_for, sp.created_at,
+    `select sp.id as post_id, sp.title, sp.body, sp.scheduled_for, sp.sem_data, sp.created_at,
             sp.tag_id, t.name as tag_name, t.color as tag_color,
             pt.id as target_id, pt.platform, pt.status, pt.caption_override, pt.options,
             pt.external_url, pt.external_post_id, pt.attempt_count, pt.last_error, pt.published_at, pt.updated_at,
@@ -599,6 +611,7 @@ async function listPosts(url: URL, owner: string, env: Env): Promise<Response> {
       title: string | null;
       body: string | null;
       scheduled_for: string;
+      sem_data: boolean;
       created_at: string;
       tag: { id: string; name: string; color: string } | null;
       targets: unknown[];
@@ -611,7 +624,9 @@ async function listPosts(url: URL, owner: string, env: Env): Promise<Response> {
         id: row.post_id,
         title: row.title,
         body: row.body,
+        // Sem data, isto é a reserva (ver src/lib/dataDoPost.ts): serve pra ordenar, nunca pra mostrar.
         scheduled_for: row.scheduled_for,
+        sem_data: row.sem_data === 1,
         created_at: row.created_at,
         // Objeto único (ou null), e não três campos soltos: o cliente ou tem o pilar inteiro ou
         // não tem nenhum, e um `tag_name` sem `tag_id` não significaria nada.
@@ -716,10 +731,12 @@ interface CreatePostBody {
   target_media_asset_ids?: Record<string, string[]>;
 }
 
-// Same fields as CreatePostBody minus save_as — an edit never re-decides the initial
-// draft/queued split (see updatePost's per-account status logic instead). Every field is
-// optional and independently "only touch what's present" — see updatePost.
+// Same fields as CreatePostBody. Every field is optional and independently "only touch what's
+// present" — see updatePost.
 interface UpdatePostBody {
+  /** 'draft' tira o post da fila: é o "Salvar como rascunho" do compositor numa edição. Sem ele, cada
+   *  destino continua no estado em que estava. Só vale junto de `target_account_ids`. */
+  save_as?: string;
   title?: string;
   body?: string;
   scheduled_for?: string;
@@ -1079,7 +1096,9 @@ async function createPost(request: Request, owner: string, env: Env): Promise<Re
   if (!payload.body?.trim() && !hasMediaOnCreate) {
     return jsonResponse({ error: 'Escreva uma legenda ou anexe um arquivo' }, 400);
   }
-  if (!payload.scheduled_for || Number.isNaN(Date.parse(payload.scheduled_for))) {
+  // Rascunho pode não ter data: é guardar antes de decidir. Pra entrar na fila ela é obrigatória.
+  const semData = payload.save_as === 'draft' && !payload.scheduled_for;
+  if (!semData && (!payload.scheduled_for || Number.isNaN(Date.parse(payload.scheduled_for)))) {
     return jsonResponse({ error: 'scheduled_for inválido' }, 400);
   }
   if (payload.instagram_story_sequence !== undefined && !SEQUENCIA_VALIDA.test(String(payload.instagram_story_sequence))) {
@@ -1137,13 +1156,14 @@ async function createPost(request: Request, owner: string, env: Env): Promise<Re
 
   const scheduledPostId = crypto.randomUUID();
   await env.DB.prepare(
-    `insert into scheduled_posts (id, title, body, scheduled_for, tag_id, owner_id) values (?, ?, ?, ?, ?, ?)`
+    `insert into scheduled_posts (id, title, body, scheduled_for, sem_data, tag_id, owner_id) values (?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       scheduledPostId,
       payload.title ?? null,
       payload.body,
-      payload.scheduled_for,
+      semData ? reservaSemData(Date.now()) : payload.scheduled_for,
+      semData ? 1 : 0,
       await resolveTagId(payload.tag_id, owner, env),
       owner
     )
@@ -1178,9 +1198,9 @@ async function updatePost(id: string, request: Request, owner: string, env: Env)
     return jsonResponse({ error: 'Escreva uma legenda ou anexe um arquivo' }, 400);
   }
 
-  const post = await env.DB.prepare(`select id from scheduled_posts where id = ? and owner_id = ?`)
+  const post = await env.DB.prepare(`select id, sem_data from scheduled_posts where id = ? and owner_id = ?`)
     .bind(id, owner)
-    .first<{ id: string }>();
+    .first<{ id: string; sem_data: number }>();
   if (!post) return jsonResponse({ error: 'post não encontrado' }, 404);
 
   // Guard applies to every PATCH, not just the full-replace branch below: the moment any target
@@ -1210,6 +1230,8 @@ async function updatePost(id: string, request: Request, owner: string, env: Env)
       oldStatusMap.set(t.account_id, t.status === 'draft' || t.status === 'queued' ? (t.status as NewTargetStatus) : 'draft');
     }
 
+    const statusDeContaNova: NewTargetStatus = Array.from(oldStatusMap.values()).includes('queued') ? 'queued' : 'draft';
+
     const result = await validateAccountsAndMedia(env, owner, {
       accountIds: payload.target_account_ids,
       mediaAssetId: payload.media_asset_id,
@@ -1228,9 +1250,10 @@ async function updatePost(id: string, request: Request, owner: string, env: Env)
       body: payload.body,
       title: payload.title,
       captionOverrides: payload.target_caption_overrides,
-      // An account not previously targeted (newly added during this edit) defaults to 'queued' —
-      // matching what a non-draft createPost call would do.
-      getTargetStatus: (accountId) => oldStatusMap.get(accountId) ?? 'queued',
+      // Conta acrescentada nesta edição acompanha as que já estavam: num rascunho, entra como
+      // rascunho. Entrava sempre como 'queued', então pôr mais uma rede num rascunho a mandava pra
+      // fila sozinha, com a data que o rascunho tivesse.
+      getTargetStatus: (accountId) => (payload.save_as === 'draft' ? 'draft' : (oldStatusMap.get(accountId) ?? statusDeContaNova)),
     });
     if (!result.ok) return result.response;
 
@@ -1251,6 +1274,17 @@ async function updatePost(id: string, request: Request, owner: string, env: Env)
     await insertTargets(env, id, result.targets, result.mediaByAccount, payload.target_caption_overrides);
   }
 
+  // Um quadro de uma sequência SEM DATA ganhou horário: os outros ganham junto, na ordem. Antes do
+  // update abaixo, porque é a reserva de cada um que guarda essa ordem.
+  if (payload.scheduled_for !== undefined && post.sem_data === 1) {
+    const quadro = await env.DB.prepare(
+      `select id from post_targets where scheduled_post_id = ? and json_type(options, '$.sequencia') = 'text' limit 1`
+    )
+      .bind(id)
+      .first<{ id: string }>();
+    if (quadro) payload.scheduled_for = await darData(env, quadro.id, payload.scheduled_for, Date.now());
+  }
+
   // D1 bind semantics have no clean "leave this column alone if it wasn't sent" (a plain
   // `set title = coalesce(?, title)` would need a real NULL-vs-absent distinction we don't have),
   // so the SET clause is built dynamically from whichever fields actually showed up in the
@@ -1266,7 +1300,7 @@ async function updatePost(id: string, request: Request, owner: string, env: Env)
     setParams.push(payload.body);
   }
   if (payload.scheduled_for !== undefined) {
-    setClauses.push('scheduled_for = ?');
+    setClauses.push('scheduled_for = ?', 'sem_data = 0');
     setParams.push(payload.scheduled_for);
   }
   if (payload.tag_id !== undefined) {
@@ -1305,14 +1339,19 @@ async function reschedulePosts(request: Request, owner: string, env: Env): Promi
 
   // json_each pelo teto de 100 parâmetros do D1 — ver getMediaByTargetIds.
   const { results } = await env.DB.prepare(
-    `select id, scheduled_for from scheduled_posts where id in (select value from json_each(?)) and owner_id = ?`
+    `select id, scheduled_for, sem_data from scheduled_posts where id in (select value from json_each(?)) and owner_id = ?`
   )
     .bind(JSON.stringify(ids), owner)
-    .all<{ id: string; scheduled_for: string }>();
+    .all<{ id: string; scheduled_for: string; sem_data: number }>();
   const rows = results ?? [];
 
   if (rows.length !== ids.length) {
     return jsonResponse({ error: 'um ou mais posts não foram encontrados' }, 400);
+  }
+  // A permutação distribui os horários que existem. Rascunho sem data não tem nenhum pra trocar, e o
+  // que ele guarda (a reserva) iria parar num post de verdade, que nunca mais sairia.
+  if (rows.some((r) => r.sem_data === 1)) {
+    return jsonResponse({ error: 'escolha uma data pro rascunho antes de mudar a ordem dele' }, 400);
   }
 
   // The pool of timestamps is exactly the ones these posts already hold, sorted ascending; the
@@ -1872,6 +1911,7 @@ interface ResumoContagemRow {
   vencidos: number;
   atrasados: number;
   retentando: number;
+  agendados_aqui: number;
 }
 
 interface ProximoRow {
@@ -1959,7 +1999,11 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
               -- esgotassem e virasse "failed", o que leva horas.
               -- (Sem crase em comentário aqui: a query é um template literal, e uma crase solta
               -- fecha a string no meio.)
-              sum(case when pt.status = 'queued' and pt.attempt_count > 0 then 1 else 0 end) as retentando
+              sum(case when pt.status = 'queued' and pt.attempt_count > 0 then 1 else 0 end) as retentando,
+              -- Post que a pessoa mandou pra fila por AQUI, em qualquer estado dali em diante. O
+              -- importado não conta: ele entrou sozinho, pela varredura do feed ou pelo histórico.
+              sum(case when pt.status not in ('draft', 'canceled')
+                        and json_extract(pt.options, '$.imported') is not 1 then 1 else 0 end) as agendados_aqui
          from post_targets pt
          join scheduled_posts sp on sp.id = pt.scheduled_post_id
         where sp.owner_id = ?
@@ -2027,11 +2071,13 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
   let vencidos = 0;
   let atrasados = 0;
   let retentando = 0;
+  let agendadosAqui = 0;
   for (const linha of contagens.results ?? []) {
     porStatus[linha.status] = linha.total;
     vencidos += linha.vencidos ?? 0;
     atrasados += linha.atrasados ?? 0;
     retentando += linha.retentando ?? 0;
+    agendadosAqui += linha.agendados_aqui ?? 0;
   }
 
   const linhasProximos = proximos.results ?? [];
@@ -2045,6 +2091,8 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
 
   return jsonResponse({
     por_status: porStatus,
+    // Encerra os primeiros passos do Painel (web/src/lib/primeirosPassos.ts).
+    ja_agendou: agendadosAqui > 0,
     atencao: {
       rascunhos_vencidos: vencidos,
       atrasados,
@@ -2210,7 +2258,11 @@ async function createGridPreview(request: Request, owner: string, env: Env): Pro
   }
 
   if (mediaAssetId) {
-    const asset = await env.DB.prepare(`select id from media_assets where id = ?`).bind(mediaAssetId).first<{ id: string }>();
+    // Com o dono, como no post (§6.4 do funcionalidades.md): sem ele, o id do arquivo de outra pessoa
+    // entrava na ideia, e a resposta devolvia o endereço público dele.
+    const asset = await env.DB.prepare(`select id from media_assets where id = ? and owner_id = ?`)
+      .bind(mediaAssetId, owner)
+      .first<{ id: string }>();
     if (!asset) return jsonResponse({ error: 'mídia não encontrada' }, 404);
   }
 
@@ -2257,7 +2309,11 @@ async function updateGridPreview(id: string, request: Request, owner: string, en
     return jsonResponse({ error: 'a ideia precisa de um texto ou de uma imagem' }, 400);
   }
   if (mexeMidia && mediaAssetId && mediaAssetId !== atual.media_asset_id) {
-    const asset = await env.DB.prepare(`select id from media_assets where id = ?`).bind(mediaAssetId).first<{ id: string }>();
+    // Com o dono, como no post (§6.4 do funcionalidades.md): sem ele, o id do arquivo de outra pessoa
+    // entrava na ideia, e a resposta devolvia o endereço público dele.
+    const asset = await env.DB.prepare(`select id from media_assets where id = ? and owner_id = ?`)
+      .bind(mediaAssetId, owner)
+      .first<{ id: string }>();
     if (!asset) return jsonResponse({ error: 'mídia não encontrada' }, 404);
   }
 
@@ -2604,18 +2660,29 @@ async function deleteTarget(targetId: string, owner: string, env: Env): Promise<
   // O join com scheduled_posts é o escopo de dono: destino de outro dono não é encontrado (404),
   // e o delete abaixo nunca chega a rodar.
   const row = await env.DB.prepare(
-    `select pt.scheduled_post_id, pt.status from post_targets pt
+    `select pt.scheduled_post_id, pt.status, pt.platform, pt.account_id, pt.external_post_id from post_targets pt
        join scheduled_posts sp on sp.id = pt.scheduled_post_id
       where pt.id = ? and sp.owner_id = ?`
   )
     .bind(targetId, owner)
-    .first<{ scheduled_post_id: string; status: string }>();
+    .first<{ scheduled_post_id: string; status: string; platform: string; account_id: string; external_post_id: string | null }>();
   if (!row) return jsonResponse({ error: 'destino não encontrado' }, 404);
 
   // Em voo não dá: o poller já está falando com a plataforma e apagar aqui perderia o rastro do
   // que foi publicado (ou está sendo).
   if (row.status === 'publishing' || row.status === 'processing') {
     return jsonResponse({ error: 'não é possível excluir enquanto está publicando — espere terminar' }, 409);
+  }
+
+  // O post continua no perfil da rede, e a varredura do feed (src/metrics/feedSync.ts) registra o que
+  // está lá e não está aqui: sem esta anotação, o que a pessoa excluiu voltava sozinho em até uma hora.
+  // Antes do delete, pra uma queda no meio não deixar o post apagado e a varredura sem saber.
+  if (row.external_post_id && row.platform === 'instagram') {
+    await env.DB.prepare(
+      `update accounts set extra = json_insert(coalesce(nullif(extra, ''), '{}'), '$.feed_ignorar[#]', ?) where id = ? and owner_id = ?`
+    )
+      .bind(row.external_post_id, row.account_id, owner)
+      .run();
   }
 
   // post_target_media tem `on delete cascade` pro destino (0001), então some junto.
@@ -2664,10 +2731,60 @@ async function marcarPostadoNoApp(targetId: string, owner: string, env: Env): Pr
   if ((results?.length ?? 0) === 0) {
     return jsonResponse({ error: 'só dá pra marcar como postado um Story que você ia postar no app e que ainda não saiu' }, 409);
   }
+
+  // Saiu direto do rascunho sem data: a data passa a ser a de agora, que é quando ele foi postado.
+  await env.DB.prepare(
+    `update scheduled_posts set scheduled_for = ?, sem_data = 0
+      where sem_data = 1 and owner_id = ? and id = (select scheduled_post_id from post_targets where id = ?)`
+  )
+    .bind(agora, owner, targetId)
+    .run();
   return jsonResponse({ ok: true });
 }
 
-async function queueTarget(targetId: string, owner: string, env: Env): Promise<Response> {
+/**
+ * Rascunho → fila. Precisa de um horário que ainda não passou.
+ *
+ * A fila cobra a data (design.md §3): vencida, o post sairia na varredura seguinte, e ninguém clicou em
+ * "publicar agora". Sem data, ou com a data vencida, a pessoa escolhe — `scheduled_for` no corpo — e só
+ * então entra.
+ */
+async function queueTarget(targetId: string, request: Request, owner: string, env: Env): Promise<Response> {
+  const texto = await request.text();
+  let escolhida: unknown;
+  try {
+    escolhida = texto ? (JSON.parse(texto) as { scheduled_for?: unknown }).scheduled_for : undefined;
+  } catch {
+    return jsonResponse({ error: 'JSON inválido' }, 400);
+  }
+  if (escolhida !== undefined && (typeof escolhida !== 'string' || Number.isNaN(Date.parse(escolhida)))) {
+    return jsonResponse({ error: 'scheduled_for inválido' }, 400);
+  }
+
+  const row = await env.DB.prepare(
+    `select pt.status, sp.scheduled_for, sp.sem_data from post_targets pt
+       join scheduled_posts sp on sp.id = pt.scheduled_post_id
+      where pt.id = ? and sp.owner_id = ?`
+  )
+    .bind(targetId, owner)
+    .first<{ status: string; scheduled_for: string; sem_data: number }>();
+  if (row?.status !== 'draft') {
+    return jsonResponse({ error: 'não é possível mover para a fila: não está mais em rascunho, ou o post não existe' }, 409);
+  }
+
+  const agora = Date.now();
+  let quando = row.scheduled_for;
+  if (typeof escolhida === 'string') {
+    if (Date.parse(escolhida) < agora - FOLGA_DATA_ESCOLHIDA_MS) {
+      return jsonResponse({ error: 'Esse horário já passou. Escolha um mais tarde.' }, 409);
+    }
+    quando = await darData(env, targetId, new Date(escolhida).toISOString(), agora);
+  } else if (row.sem_data === 1) {
+    return jsonResponse({ error: 'Este rascunho ainda não tem data. Escolha quando publicar.' }, 409);
+  } else if (Date.parse(row.scheduled_for) <= agora) {
+    return jsonResponse({ error: 'A data deste rascunho já passou. Escolha quando publicar.' }, 409);
+  }
+
   const { results } = await env.DB.prepare(
     `update post_targets set status = 'queued', updated_at = ? where id = ? and status = 'draft' and scheduled_post_id in (select id from scheduled_posts where owner_id = ?) returning id`
   )
@@ -2677,5 +2794,5 @@ async function queueTarget(targetId: string, owner: string, env: Env): Promise<R
   if ((results?.length ?? 0) === 0) {
     return jsonResponse({ error: 'não é possível mover para a fila: não está mais em rascunho, ou o post não existe' }, 409);
   }
-  return jsonResponse({ ok: true });
+  return jsonResponse({ ok: true, scheduled_for: quando });
 }

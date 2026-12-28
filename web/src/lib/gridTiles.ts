@@ -82,6 +82,9 @@ export function buildTiles(posts: Post[], feed: FeedItem[], previews: GridPrevie
       // agendado é pior ainda — entra na permutação de horários do arrastar e leva junto um
       // `scheduled_for` que não tem nada a ver com a ordem do feed.
       if (igFormatOf(target.options) === 'story') continue;
+      // RASCUNHO SEM DATA também não: a grade é a ordem em que as coisas saem, e ele não tem lugar
+      // nela. Entraria no topo, pela reserva de data, e levaria essa reserva pra permutação do arrastar.
+      if (post.sem_data) continue;
       const at = postTimestamp(post, target);
       // REEL DE TESTE. Enquanto está em teste ele sai só pra quem não segue a conta e NÃO aparece
       // no perfil; quando gradua, passa a aparecer. Nosso registro não sabe dizer em qual dos dois

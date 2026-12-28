@@ -34,14 +34,14 @@ scheduled_posts ─┘                                          ↑
 
 | Tabela | Papel |
 | --- | --- |
-| `accounts` | uma conta conectada. `unique(platform, external_account_id)` — várias contas por rede (migração 0002) |
-| `scheduled_posts` | a **peça**: título, legenda canônica, `scheduled_for`. (Chamava-se "a ideia" aqui — o nome foi liberado quando `grid_previews` passou a ser a ideia de verdade, a que ainda não tem data) |
+| `accounts` | uma conta conectada. Única por `(owner_id, platform, external_account_id)` — várias contas por rede (migração 0002), e a mesma conta pode estar em dois logins, cada um com seu token, seus posts e suas métricas (0022) |
+| `scheduled_posts` | a **peça**: título, legenda canônica, `scheduled_for`, e `sem_data` quando ninguém escolheu a hora ainda (ver abaixo). (Chamava-se "a ideia" aqui — o nome foi liberado quando `grid_previews` passou a ser a ideia de verdade, a que ainda não tem data) |
 | `post_targets` | a **saída** numa conta. Tem o status, o formato, o erro, o id externo. É a unidade real de publicação |
 | `post_target_media` | ordem dos arquivos daquele destino (`position` = ordem no carrossel) |
 | `media_assets` | arquivo no R2 + `public_url`, mime, dimensões, duração |
 | `tags` | um **pilar de conteúdo** ("bastidores", "viagem"). Tabela própria, com índice único normalizado por dono — é o que faz o Insights agrupar por assunto sem partir a amostra em "Viagem"/"viagem" (migração 0014) |
 | `grid_previews` | uma **ideia**: um post que ainda não tem data. Texto e/ou imagem, uma posição na grade, nenhum horário de publicação — o poller nunca a enxerga (migrações 0003 e 0013) |
-| `post_comments` | log bruto de comentário lido no Instagram (id da rede como PK — dedup de graça). "Quem comenta com você" é sempre um `group by` na hora de ler, nunca um contador gravado (migração 0015). Cadência própria (`post_targets.next_comments_at`, migração 0016), sem horizonte — ao contrário da de métrica, que congela depois de 60 dias |
+| `post_comments` | log bruto de comentário lido no Instagram (conta + id da rede como PK — dedup de graça). "Quem comenta com você" é sempre um `group by` na hora de ler, nunca um contador gravado (migração 0015). Cadência própria (`post_targets.next_comments_at`, migração 0016), sem horizonte — ao contrário da de métrica, que congela depois de 60 dias |
 
 **Um post, N destinos.** A legenda vive em `scheduled_posts.body`; cada destino pode divergir via
 `post_targets.caption_override`. A **mídia** diverge do mesmo jeito: `post_target_media` sempre foi
@@ -59,6 +59,15 @@ A lista compartilhada é resolvida mesmo quando toda conta diverge, pra que um i
 sendo 400 em vez de virar uma lista ignorada em silêncio. E a guarda de "post vazio" (legenda OU
 mídia) só conta as contas que estão em `target_account_ids`: mapa apontando pra conta de fora não é
 conteúdo. O horário é um só, compartilhado por todos os destinos.
+
+**Rascunho sem data.** `scheduled_for` é `not null`, então a ausência de data é uma coluna à parte,
+`sem_data` (migração 0023), e `scheduled_for` guarda uma reserva no ano 9026: a data de criação mais
+7.000 anos (`src/lib/dataDoPost.ts`), que só serve pra ordenar. Nenhuma tela mostra a reserva
+(`web/src/lib/quando.ts`), e o rascunho fica fora da Semana, do Mês, do Planejar e do anel de Stories,
+que são todos a ordem em que as coisas saem. Antes, salvar sem hora gravava "amanhã, 9h", a tela
+mostrava isso como escolha da pessoa e um clique em "p/ fila" aceitava. Só rascunho pode não ter data;
+escolher uma, em qualquer lugar, zera `sem_data`. Numa sequência de Stories sem data, a hora escolhida
+pra um quadro é o começo da sequência: os outros ganham a deles, de minuto em minuto, na ordem.
 
 **Ideia → post.** `grid_previews` é o estágio anterior: o que você quer postar, ainda sem data. Não
 virou um "rascunho sem data" porque `scheduled_for` é `not null` e o SQLite não remove um NOT NULL
@@ -92,8 +101,15 @@ rascunho ──p/ fila──> na fila ──poller──> publicando ──> pro
 
 Regras que valem a pena não esquecer:
 
-- **A fila cobra a data, não espera por ela.** Mandar pra fila um post com data passada publica na
-  varredura seguinte. Por isso "Reativar" devolve pra `draft`, nunca direto pra `queued`.
+- **A fila cobra a data, não espera por ela.** Um post na fila com data passada sai na varredura
+  seguinte. Por isso "Reativar" devolve pra `draft`, nunca direto pra `queued`, e por isso `/queue`
+  recusa (409) rascunho sem data ou com a data vencida: ele exige um `scheduled_for` escolhido agora.
+- **Rascunho só vai pra fila quando alguém manda.** Conta acrescentada numa edição herda o estado do
+  post (num rascunho, ela nasce rascunho), e "Salvar como rascunho" num post da fila tira ele de lá.
+- **Excluído não volta sozinho.** Excluir um post publicado do Instagram apaga o nosso registro, e a
+  varredura do feed o encontraria de novo na hora seguinte. O id dele fica em
+  `accounts.extra.feed_ignorar`, que a varredura respeita. "Importar histórico" ignora essa lista: ali
+  foi a pessoa que pediu pra trazer.
 - **Sequência de Stories tem ordem, não só horário.** Os quadros de uma sequência (um post por
   arquivo, mesmo `options.sequencia`) só começam quando o anterior, na mesma conta, já saiu
   (`vezNaSequencia`). Anterior na fila, processando ou em rascunho → espera; cancelado → não conta;
@@ -276,25 +292,26 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | Método | Rota | Papel |
 | --- | --- | --- |
 | GET | `/api/accounts` | contas conectadas (nunca devolve token) |
-| GET | `/api/summary` | o Painel: destinos por status, o que travou, os 5 próximos a sair, os Reels de teste esperando decisão e os Stories do "eu posto no app" cuja hora chegou (`stories_para_postar`, e o mais cedo em `story_a_postar`). Existe no servidor porque `/api/posts` é filtrada e paginada — um painel não pode mudar de número por causa de um filtro ligado noutra tela, nem contar "publicados" até o teto da página |
+| GET | `/api/summary` | o Painel: destinos por status, o que travou, os 5 próximos a sair, os Reels de teste esperando decisão e os Stories do "eu posto no app" cuja hora chegou (`stories_para_postar`, e o mais cedo em `story_a_postar`), e `ja_agendou` (algum post já foi pra fila por aqui, importado não conta), que encerra os primeiros passos. Existe no servidor porque `/api/posts` é filtrada e paginada — um painel não pode mudar de número por causa de um filtro ligado noutra tela, nem contar "publicados" até o teto da página |
 | GET | `/api/state` | contas + agenda + pilares + resumo numa resposta só — é o que o poll do dashboard chama. Composição dos quatro handlers acima, não uma quinta query: requisição é o recurso contado do plano grátis do Workers, e o poll era quem mais gastava (4 por ciclo) |
 | GET | `/api/connect/:rede` | 302 pro consentimento, com nonce CSRF em cookie |
 | GET | `/api/posts` | agenda, com filtro de status/plataforma |
 | POST | `/api/posts` | cria; roda o `validate()` de cada adapter na entrada |
 | PATCH | `/api/posts/:id` | edita; trancado se algum destino passou de `queued` (cancelado e falhou continuam editáveis) |
 | POST | `/api/posts/reschedule` | permuta os `scheduled_for` entre os posts dados — o conjunto de horários é invariante |
-| POST | `/api/post-targets/:id/queue` · `/cancel` · `/reactivate` | transições de status |
+| POST | `/api/post-targets/:id/queue` | rascunho → fila. Aceita `{ scheduled_for }`, obrigatório (409 sem ele) quando o rascunho não tem data ou ela já passou. Devolve a data que ficou |
+| POST | `/api/post-targets/:id/cancel` · `/reactivate` | transições de status |
 | POST | `/api/post-targets/:id/postei` | "Já postei": o Story do "eu posto no app" vira `published`. Recusa (409) destino comum — o poller também o publicaria, e sairia duas vezes |
 | DELETE | `/api/post-targets/:id` | apaga o destino, e o post junto se era o último |
 | POST | `/api/media` | upload direto (≤60MB) |
-| GET | `/api/app` | o que o app de iPhone precisa saber do servidor: hoje só o `meta_app_id` (o `META_APP_ID` do Worker, `null` sem ele), que vai no "Abrir no Instagram". Não é segredo — está na URL de todo consentimento da Meta —, mas mora num secret, e é por aqui que ele sai em vez de ser copiado pra dentro do app |
+| GET | `/api/app` | o que o app de iPhone precisa saber do servidor: o `meta_app_id` (o `META_APP_ID` do Worker, `null` sem ele), que vai no "Abrir no Instagram". Não é segredo — está na URL de todo consentimento da Meta —, mas mora num secret, e é por aqui que ele sai em vez de ser copiado pra dentro do app. Traz também `redes`, as que têm credencial neste Worker (`meta` cobre Instagram e Facebook): sem ela o Conectar só leva a um erro, então Conexões não oferece o botão |
 | POST | `/api/profile/excluir` | exclui a conta de quem está logado, com tudo o que é dela, no D1 e no R2 (`src/lib/excluirConta.ts`). Pede `senha` no corpo mesmo com sessão aberta — senha errada ou ausente é 400 e nada sai. Mesmo freio por IP do login (`LOGIN_LIMITE`). Derruba o cookie de sessão na resposta. Exigido pela App Store e pelo Google Play |
 | PUT/DELETE | `/api/profile/avatar` | avatar do usuário: guarda as ESCOLHAS (~140 bytes de JSON), não uma imagem. O desenho é montado no navegador pelo Open Peeps (CC0), então não há upload, cota nem purge. Toda variante passa por allowlist (`src/lib/avatar.ts`) porque o valor volta pra dentro de um `<svg>`. Nulo = usa o padrão derivado do id, ninguém fica sem rosto |
 | POST/PUT | `/api/media/multipart/*` | upload em partes — acima de 60MB estoura o limite de corpo (100MB) e de memória (128MB) do Worker |
 | GET | `/api/media/:id/bytes` | os bytes pela nossa origem, pro recorte no navegador não sujar o canvas |
 | GET | `/api/feed/:accountId` | feed real da conta, ao vivo (Instagram e YouTube). No Instagram vem junto o `profile` (foto, nome, bio, posts/seguidores/seguindo) pro cabeçalho do Planejar, buscado em paralelo e que **nunca derruba o feed**: `null` quando a Meta recusa. No Instagram entram também as **colabs** que outro perfil publicou e esta conta aceitou (`/collaborative_media`): estão na grade do app, mas `/media` só devolve o que a própria conta publicou. A busca delas também não derruba o feed, e o resultado (quantas, ou o código da recusa) fica em `accounts.extra.colabs`. Cada item traz `is_reel` (do `media_product_type`, que é o que decide a aba Reels) e `is_carousel` |
 | GET | `/api/accounts/:id/commenters` | "quem comenta com você" — agregado de `post_comments` (não busca ao vivo; comentário não expira como URL de mídia) |
-| GET/POST/PATCH/DELETE | `/api/grid-previews` | ideias: texto e/ou imagem, sem data. Recusa as duas vazias |
+| GET/POST/PATCH/DELETE | `/api/grid-previews` | ideias: texto e/ou imagem, sem data. Recusa as duas vazias, e arquivo de outro dono (404). Não exige conta conectada |
 | GET/POST/PATCH/DELETE | `/api/tags` | pilares de conteúdo. Nome repetido devolve o existente; apagar o pilar não apaga as peças |
 | POST | `/api/legenda` | três sugestões de legenda pelo Workers AI, no tom dos posts do próprio dono que mais engajaram naquele pilar. Teto de 20 por dono por dia (`ai_usage`), devolvido quando o modelo falha |
 
@@ -323,10 +340,13 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | Content-Security-Policy (hashes dos blocos embutidos) | `src/lib/csp.ts` |
 | URLs de consentimento (Worker + CLIs) | `src/lib/oauth-urls.ts` |
 | Varredura do feed (o que foi postado no app entra na medição) | `src/metrics/feedSync.ts` |
+| Rascunho sem data: a reserva e como ele ganha hora | `src/lib/dataDoPost.ts`; no cliente, `web/src/lib/quando.ts` |
 | Prompt e teto da legenda por IA | `src/lib/legenda.ts` |
 | PWA: manifesto, service worker, página offline, ícones | `web/public/manifest.webmanifest`, `web/public/sw.js`, `web/public/offline.html`, `web/public/icons/` |
 | App de iPhone: configuração, lado nativo, compilação | `web/capacitor.config.ts`, `web/ios/App/App/AtentaNativo.swift`, `.github/workflows/ios.yml` |
 | O que o site faz diferente dentro do app | `web/src/lib/nativo.ts`, `web/src/lib/conectar.ts`, `web/src/lib/avisosStory.ts` (quais avisos, com teste), `web/src/lib/avisosNoAparelho.ts` |
 | Espelho das regras no cliente | `web/src/lib/platforms.ts` |
+| O que cada rede pede pra conectar, em palavras (testado contra os escopos) | `web/src/lib/permissoes.ts` |
+| Primeiros passos do Painel | `web/src/lib/primeirosPassos.ts` |
 | Matemática de reordenação da grade | `web/src/lib/gridOrder.ts` |
 | Design system visual | [`web/design.md`](web/design.md) |

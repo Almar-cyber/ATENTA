@@ -40,6 +40,7 @@ async function register(email: string): Promise<{ id: string; cookie: string }> 
 
 interface Resumo {
   por_status: Record<string, number>;
+  ja_agendou: boolean;
   atencao: { rascunhos_vencidos: number; atrasados: number; retentando?: number; testes_para_decidir: number };
   proximos: Array<{ target_id: string; scheduled_for: string; status: string; titulo: string | null; media: unknown }>;
   teste_a_decidir: { post_id: string; target_id: string } | null;
@@ -127,6 +128,26 @@ describe('GET /api/summary', () => {
     // uma consulta que devolvesse zero pra todo mundo.
     const doBob = await resumoDe(bob);
     expect(doBob.por_status).toEqual({ published: 3 });
+  });
+
+  it('ja_agendou: rascunho, cancelado e importado não contam; o que foi pra fila conta', async () => {
+    expect((await resumoDe(alice)).ja_agendou).toBe(false);
+
+    await criarPost({ owner: alice.id, accountId: contaAlice, tag: 'r', status: 'draft', quando: emMinutos(60) });
+    await criarPost({ owner: alice.id, accountId: contaAlice, tag: 'c', status: 'canceled', quando: emMinutos(60) });
+    const importado = await criarPost({
+      owner: alice.id,
+      accountId: contaAlice,
+      tag: 'i',
+      status: 'published',
+      quando: emMinutos(-9999),
+    });
+    await env.DB.prepare(`update post_targets set options = '{"imported":true}' where id = ?`).bind(importado).run();
+    // A varredura do feed traz os posts sozinha: contá-los marcaria o passo sem a pessoa agendar nada.
+    expect((await resumoDe(alice)).ja_agendou).toBe(false);
+
+    await criarPost({ owner: alice.id, accountId: contaAlice, tag: 'q', status: 'queued', quando: emMinutos(60) });
+    expect((await resumoDe(alice)).ja_agendou).toBe(true);
   });
 
   it('marca como "ficou pra trás" o rascunho cuja data já passou — e não o futuro', async () => {

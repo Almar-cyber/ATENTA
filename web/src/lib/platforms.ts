@@ -1,14 +1,16 @@
 import type { Platform, PostStatus } from './types';
 
-export const PLATFORMS: Platform[] = ['youtube', 'linkedin', 'instagram', 'facebook', 'pinterest', 'tiktok'];
+// A ordem em que as redes aparecem em Conexões. Instagram primeiro: é onde o ATENTA entrega mais (a
+// grade do Planejar, o Story, os números), e é por ele que a pessoa costuma chegar.
+export const PLATFORMS: Platform[] = ['instagram', 'facebook', 'tiktok', 'youtube', 'linkedin', 'pinterest'];
 
 export const PLATFORM_LABELS: Record<Platform, string> = {
-  youtube: 'YouTube',
-  linkedin: 'LinkedIn',
   instagram: 'Instagram',
   facebook: 'Facebook',
-  pinterest: 'Pinterest',
   tiktok: 'TikTok',
+  youtube: 'YouTube',
+  linkedin: 'LinkedIn',
+  pinterest: 'Pinterest',
 };
 
 export const PLATFORM_COLORS: Record<Platform, string> = {

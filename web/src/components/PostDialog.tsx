@@ -7,9 +7,12 @@ import { Badge } from '@/components/ui/badge';
 import type { Post, Target } from '@/lib/types';
 import { PLATFORM_LABELS, statusMetaDe, igFormatOf, igTrialOf } from '@/lib/platforms';
 import { fmtDateTime } from '@/lib/format';
-import { cancelTarget, deleteTarget, queueTarget, reactivateTarget } from '@/lib/api';
+import { quandoDoPost } from '@/lib/quando';
+import { cancelTarget, reactivateTarget } from '@/lib/api';
 import { requestPrefill, requestEdit } from '@/lib/composer-bus';
 import { useScheduler } from '@/store';
+import { useExcluirPost } from './ExcluirPostDialog';
+import { useMandarPraFila } from './PraFila';
 import { PostPreview } from './PostPreview';
 import { PlatformAvatar } from './PlatformAvatar';
 import { InlineAlert } from '@/components/ui/inline-alert';
@@ -36,6 +39,8 @@ export function PostDialog({
   onTrocar?: (s: DialogSelection) => void;
 }) {
   const { reload, posts } = useScheduler();
+  const { mandar, seletor } = useMandarPraFila();
+  const { excluir, confirmacao } = useExcluirPost();
   const open = selection !== null;
   const post = selection?.post;
   const target = selection?.target;
@@ -97,7 +102,7 @@ export function PostDialog({
               <div className="space-y-4 px-5 py-4 md:min-h-0 md:flex-1 md:overflow-y-auto">
                 <div className="text-sm">
                   <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Quando</div>
-                  <div className="mt-0.5">{fmtDateTime(post.scheduled_for)}</div>
+                  <div className="mt-0.5">{quandoDoPost(post)}</div>
                 </div>
 
                 {/* `key`: ao passar pro próximo Story, o painel recomeça (outro arquivo a buscar). A
@@ -154,9 +159,7 @@ export function PostDialog({
                     Reativar
                   </Button>
                 ) : target.status === 'draft' ? (
-                  <Button onClick={() => act(() => queueTarget(target.id), 'Movido para a fila.')}>
-                    Mover para fila
-                  </Button>
+                  <Button onClick={() => mandar(post, target, onClose)}>Mover para fila</Button>
                 ) : canEdit ? (
                   <Button
                     onClick={() => {
@@ -203,7 +206,7 @@ export function PostDialog({
                     {target.status !== 'publishing' && target.status !== 'processing' && (
                       <DropdownMenuItem
                         variant="destructive"
-                        onClick={() => act(() => deleteTarget(target.id), 'Excluído.')}
+                        onClick={() => excluir(post, target, onClose)}
                       >
                         Excluir de vez
                       </DropdownMenuItem>
@@ -231,7 +234,7 @@ export function PostDialog({
                       public_url: m.public_url,
                     })),
                     format: igFormatOf(target.options),
-                    quando: post.scheduled_for,
+                    quando: post.sem_data ? undefined : post.scheduled_for,
                   }}
                 />
               </div>
@@ -239,6 +242,9 @@ export function PostDialog({
           </div>
         )}
       </DialogContent>
+      {/* Fora do DialogContent: os dois fecham este modal ao confirmar, e dentro dele sumiriam no meio. */}
+      {seletor}
+      {confirmacao}
     </Dialog>
   );
 }

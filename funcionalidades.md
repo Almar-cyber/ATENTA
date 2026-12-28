@@ -60,9 +60,14 @@ promessa de "falhar na criação, não na publicação".
 | Aba Reels no perfil do Planejar, e a foto do perfil como porta do criar (Reel/Post/Story) | `GridPlanner.tsx`, `buildReelTiles` em `gridTiles.ts`, `InstagramProfileHeader.tsx`, `requestCompose` | ⚠️ desde 11/12/2026. Quem entra na aba coberto por teste (`test/gridTiles.test.ts`), e a leitura do `media_product_type` também (`test/feed-profile.test.ts`, com a Meta falsa devolvendo só os campos pedidos). Menu e compositor pré-preenchido conferidos no navegador com a API simulada. A Meta real aceita o campo (a varredura do feed o pede e funcionou em produção), mas **o valor dele nunca foi conferido contra um Reel de verdade** |
 | Anel de Stories na foto do perfil do Planejar, que abre os Stories em sequência | `storyRing.ts`, `StoryViewer.tsx`, `InstagramProfileHeader.tsx` | ⚠️ desde 18/12/2026. Quem entra no anel e em que ordem coberto por teste (`test/storyRing.test.ts`: janela de 24h pros dois lados, cancelado fora, publicado pela hora em que saiu, falha prevalecendo no estado, rótulo pra leitor de tela). Conferido no navegador com a API simulada, em tamanho de iPhone e de computador: arcos por estado, o visor crescendo da foto, avançar, Detalhes abrindo o post, Esc devolvendo o foco à foto, e sem Story a foto abrindo o menu de criar como antes. O anel só conhece o que passou pelo ATENTA — Story postado direto no app não aparece, porque a varredura do feed lê `/media`, que não devolve Story |
 | Ideias (post sem data), com pilar e arte opcional | `IdeaSidebar.tsx`, migrações 0003 e 0013 | ✅ |
+| **Planejar sem Instagram conectado** — a grade com as próprias fotos, arrastável, e as Ideias | `PerfilSemConta.tsx`, `GridPlanner.tsx` | ✅ desde 28/12/2026. Antes a tela inteira virava "Nenhum Instagram conectado" e levava junto a lista de Ideias, que não depende de conta. Conferido no navegador com a API simulada, em tamanho de iPhone e de computador: criar ideia, pôr três artes, arrastar, e Agendar abrindo o editor, que pede a rede. **O post continua exigindo uma conta** (`post_targets.account_id`), rascunho incluído: sem conta, o que se guarda é a ideia |
 | Pilares de conteúdo | `TagPicker.tsx`, migração 0014 | ✅ |
 | Agenda em lista, semana e mês | `ListView` / `WeekView` / `CalendarView` | ✅ |
+| **Rascunho sem data** — salvar sem escolher quando, e "p/ fila" perguntando a hora | migração 0023, `src/lib/dataDoPost.ts`, `PraFila.tsx`, `SchedulePicker.tsx` | ✅ com teste (`test/sem-data.test.ts`, `test/quando.test.ts`), desde 28/12/2026. Conferido no navegador com a API simulada, em tamanho de iPhone e de computador. Rascunho sem data não aparece no calendário nem no Planejar. Os salvos antes ficaram com a data que tinham: não há como separar as inventadas das escolhidas |
+| **Confirmação ao excluir um post**, dizendo que o publicado continua na rede | `ExcluirPostDialog.tsx`, `web/src/lib/excluirPost.ts` | ✅ com teste, desde 28/12/2026. O excluído do Instagram também parou de voltar pela varredura do feed (`test/excluir-post.test.ts`) |
 | Painel com pendências e "sai a seguir" | `HomeView.tsx`, `lib/pendencias.tsx` | ✅ |
+| **Primeiros passos no Painel** — criar a conta, conectar uma rede, agendar o primeiro post | `web/src/lib/primeirosPassos.ts`, `PrimeirosPassos.tsx`, `ja_agendou` em `GET /api/summary` | ✅ com teste (`test/primeirosPassos.test.ts`, `test/summary.test.ts`), desde 28/12/2026. Some sozinho quando não falta nada, e enquanto falta o Painel não diz "Tudo em dia". Quem já agendou alguma vez nunca vê. Post importado não conta como agendado: ele entra sozinho |
+| **O que cada rede pede, antes de sair pra ela** | `AntesDeConectarDialog.tsx`, `web/src/lib/permissoes.ts` | ✅ com teste, desde 28/12/2026: `test/permissoes.test.ts` compara as explicações com os escopos que `oauth-urls.ts` manda, então permissão nova sem explicação não passa. Instagram vem primeiro em Conexões. No app de iPhone o texto aparece no Safari, que é onde o consentimento acontece |
 | Sino de notificações | `NotificationsBell.tsx` | ✅ |
 | **Recorte por rede** | `PostComposer.tsx` | ❌ **defeito conhecido**, ver §6 |
 
@@ -137,7 +142,7 @@ enviada à Meta diz que a Cloudflare é a única operadora. Custo: ~28 Neurons p
 
 | Lacuna | O que fazer |
 | --- | --- |
-| **Pinterest não conecta** | `PINTEREST_CLIENT_ID` e `PINTEREST_CLIENT_SECRET` **não estão gravados em produção**. Clicar em Conectar redireciona pra `/app?connect_error=pinterest&reason=missing_PINTEREST_CLIENT_ID`. É a única das cinco redes OAuth sem credencial |
+| **Pinterest não conecta** | `PINTEREST_CLIENT_ID` e `PINTEREST_CLIENT_SECRET` **não estão gravados em produção**. Desde 28/12/2026 a tela de Conexões não oferece mais o botão: o card diz "Ainda não dá para conectar" (`redes` em `GET /api/app`), e o botão volta sozinho quando os dois segredos forem gravados. Antes, clicar levava a um erro técnico. É a única das cinco redes OAuth sem credencial |
 | ~~**Revisor não consegue entrar**~~ | ✅ resolvido em 13/08/2026: `SIGNUP_MODE=open` no `wrangler.toml`, e qualquer um cria conta pelo fluxo normal (testado de ponta a ponta em produção). A conta `revisor.meta@omangue.co` continua existindo, mas deixou de ser o único caminho — ela está vazia, e o revisor precisa percorrer do cadastro à publicação. **Fechar de novo depois das aprovações**: apague a linha e publique |
 | Alerta de falha não sai | `ALERT_WEBHOOK_URL` não está gravado; o código existe (`src/lib/notify.ts`) e hoje só registra em log |
 | Dashboard sem senha | `DASHBOARD_PASSWORD` não está gravado — decisão deliberada, já que a autenticação por sessão substituiu o gate |
@@ -155,7 +160,7 @@ enviada à Meta diz que a Cloudflare é a única operadora. Custo: ~28 Neurons p
 ### 6.4 Auditoria de segurança (06/08/2026)
 
 Quatro lacunas encontradas e **corrigidas**, todas com teste de regressão em
-`test/isolation.test.ts`:
+`test/isolation.test.ts` (a última linha é de 28/12/2026, achada depois):
 
 | Lacuna | O que permitia |
 | --- | --- |
@@ -163,6 +168,7 @@ Quatro lacunas encontradas e **corrigidas**, todas com teste de regressão em
 | `/api/media/:id/bytes` sem filtro por dono | ler o arquivo de qualquer dono sabendo o uuid |
 | multipart `part`/`complete` sem dono | escrever num upload alheio (migração 0019 criou `media_uploads`) |
 | Sem freio de força bruta no login | o rate limit do better-auth é inerte no Worker: exige `NODE_ENV=production` e guarda contador em memória de isolate. Confirmado em produção: 8 senhas erradas, nenhum 429 |
+| ideia com `media_asset_id` sem filtro por dono (`/api/grid-previews`) | anexar à própria ideia o arquivo de outro dono sabendo o uuid, e receber na resposta o endereço público dele |
 
 Também entraram os cabeçalhos que não existiam: CSP (por hash dos blocos embutidos, ver
 `src/lib/csp.ts`), `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` e HSTS.
@@ -188,10 +194,13 @@ e, adiante, 2FA.
 | **Reel de teste: a graduação é adivinhada, não sabida** | `web/src/lib/gridTiles.ts`, `src/api.ts` | o Instagram não avisa quando um Reel de teste gradua (acontece dentro do app, ou sozinho), e não há campo pra consultar. Duas consequências, cada uma com a sua aproximação declarada: (1) a GRADE usa o feed real como autoridade — ausente do feed dentro da janela que a API devolveu (24 itens) = ainda em teste; mais antigo que ela = mostra, porque ali a ausência não prova nada; (2) o LEMBRETE de decidir vive numa janela de 72h a 7 dias, porque não tem como se apagar sozinho ao ser atendido. Nos dois casos o erro possível é aparecer demais, nunca esconder — esconder um post que existe é o defeito do Story com o sinal trocado |
 | ~~Instagram "não aparecia" ao conectar~~ | `handleMetaCallback` em `src/worker.ts`, `InstagramAusenteDialog.tsx` | ✅ corrigido em 18/12/2026 — a Página do Facebook é gravada sozinha, e o Instagram só vem se for conta profissional, ligada à Página e liberada na tela do Facebook. Faltando qualquer um dos três, o callback respondia o mesmo redirect de sucesso que o caso bom, o app abria "Conta conectada com sucesso!" e o Instagram simplesmente não estava em Conexões. Uma recusa da Graph na busca do Instagram também virava `{}` calado. Agora o retorno leva `instagram=sem_vinculo|sem_permissao|erro` e o app abre o que conferir, com "Conectar de novo". Pior no plano gratuito: a Página ocupava a única vaga e a segunda tentativa batia em `limite_contas` — reconectar a rede que já se tem deixou de contar como conta nova (o mesmo muro barrava reautenticar o LinkedIn depois dos 60 dias). Coberto em `test/meta-callback.test.ts` e `test/limites.test.ts`; nunca exercitado contra a Graph real |
 | ~~Painel preso em "Carregando…" com mais de 100 posts~~ | `getMediaByTargetIds` e `reschedulePosts` em `src/api.ts`, `web/src/store.tsx` | ✅ corrigido em 28/12/2026 — a agenda pede até 300 destinos e buscava as mídias com um `?` por id, mas o D1 recusa consulta com mais de 100 parâmetros. Quem importou um Instagram grande recebia 500 em `/api/state` em toda tela: o Painel não saía de "Carregando…" e Conexões parecia não ter conta nenhuma, o que levava a conectar de novo o que já estava conectado. A lista agora vai como um parâmetro só (`json_each`), e falha ao carregar aparece escrita na tela. **Nunca monte `in (?, ?, …)` com um item por linha de resultado.** Regressão em `test/muitos-posts.test.ts`, com 239 posts |
-| Conectar um perfil da Meta derrubava o outro, em silêncio | `src/lib/metaAcesso.ts`, `handleMetaCallback`, `AcessoPerdidoDialog.tsx` | ⚠️ corrigido em 28/12/2026, **não exercitado contra a Graph real**. A seleção de Páginas do Facebook substitui a anterior: quem voltava pra conectar o segundo perfil e marcava só ele perdia o primeiro, que seguia como "Conectada" sem trazer nada, porque a coleta descartava a recusa. Visto em produção: dois pares conectados com 1 minuto de diferença, e só o segundo voltou a ser lido; as mesmas quatro contas ficaram sem leitura de 04/08 a 18/12/2026 sem aviso nenhum. Agora a volta do consentimento confere as que não vieram e abre o aviso, e a coleta marca `needs_reauth` em recusa definitiva. O código que a Meta devolve nesse caso ainda não foi observado: fica em `extra.recusa_meta`. Coberto em `test/meta-acesso.test.ts` |
-| Colab publicada por outro perfil não aparecia no Planejar | `fetchInstagramColabs` em `src/api.ts` | ⚠️ corrigido em 28/12/2026, **não exercitado contra a Graph real**. A grade era montada só com `/media`, que é o que a conta PUBLICOU; a colab aceita ocupa lugar no perfil do app e aqui faltava, deslocando todo o resto. Agora o feed soma o `/collaborative_media`, no mesmo `instagram_basic`. A documentação pede token de usuário e o nosso é o de Página (o mesmo que lê `/media`): se a Meta recusar, a grade segue como antes e o código fica em `extra.colabs`, que o Inspecionar mostra. Coberto em `test/feed-profile.test.ts`. **Colab continua fora dos Insights**: a varredura do feed só registra o que a conta publicou |
+| Conectar um perfil da Meta derrubava o outro, em silêncio | `src/lib/metaAcesso.ts`, `handleMetaCallback`, `AcessoPerdidoDialog.tsx` | ⚠️ corrigido em 28/12/2026, **não exercitado contra a Graph real**. A seleção de Páginas do Facebook substitui a anterior: quem voltava pra conectar o segundo perfil e marcava só ele perdia o primeiro, que seguia como "Conectada" sem trazer nada, porque a coleta descartava a recusa. Visto em produção: dois pares conectados com 1 minuto de diferença, e só o segundo voltou a ser lido; as mesmas quatro contas ficaram sem leitura de 04/08 a 18/12/2026 sem aviso nenhum. Agora a volta do consentimento confere as que não vieram e abre o aviso, e a coleta marca `needs_reauth` em recusa definitiva. O código que a Meta devolve nesse caso é o **190**, visto em produção no par que tinha sido cortado; a última recusa fica em `extra.recusa_meta`. Coberto em `test/meta-acesso.test.ts` |
+| Colab publicada por outro perfil não aparecia no Planejar | `fetchInstagramColabs` em `src/api.ts` | ✅ corrigido em 28/12/2026 e conferido em produção no mesmo dia: a Meta entregou 10 colabs num perfil e 6 noutro, com o token de Página que já usamos. A grade era montada só com `/media`, que é o que a conta PUBLICOU; a colab aceita ocupa lugar no perfil do app e aqui faltava, deslocando todo o resto. Agora o feed soma o `/collaborative_media`, no mesmo `instagram_basic`. Se a Meta recusar, a grade segue como antes e o código fica em `extra.colabs`, que o Inspecionar mostra. Coberto em `test/feed-profile.test.ts`. **Colab continua fora dos Insights**: a varredura do feed só registra o que a conta publicou |
 | Post fixado aparece na data dele | `web/src/lib/gridTiles.ts` | no app, até três posts fixados ficam no topo do perfil; a API da Meta não tem campo que diga quais são, então na grade do Planejar eles ficam na posição da data |
-| **Dois logins não conseguem ter a mesma conta de rede** | `accounts`, migração 0002 | o `unique (platform, external_account_id)` é anterior ao `owner_id` e não o inclui: a segunda pessoa a conectar a mesma Página recebe "Falha ao conectar meta: UNIQUE constraint failed" e nada é gravado. O `upsertAccount` já supõe que pode. O conserto é reconstruir a tabela com o dono na chave, com a armadilha de FK descrita na 0002. **Reproduzido e ainda não corrigido** |
+| Dois logins não conseguiam ter a mesma conta de rede | migração 0022, `falhaRedirect` em `src/worker.ts`, `ConexaoFalhouDialog.tsx` | ✅ corrigido em 28/12/2026 e conferido em produção no mesmo dia: um segundo login conectou o mesmo Instagram e a mesma Página pela Meta de verdade, com a conta do primeiro login intacta. O `unique (platform, external_account_id)` valia pro banco inteiro: quem conectava uma conta que já estava em outro login autorizava tudo e voltava pra uma página em branco com "UNIQUE constraint failed", sem conta e sem botão. Agora a unicidade é por dono, e a conta existe nos dois logins com token, posts e métricas separados; desconectar num não mexe no outro. O mesmo valia, calado, pro id de comentário (`post_comments`), que descartaria os do segundo login. A 0022 não reconstrói `accounts`: renomeia e esvazia a coluna presa à trava antiga (`external_account_id_antigo`, sempre nula). E nenhuma falha depois de autorizar aparece crua: volta pro app com o motivo e "Conectar de novo", e o detalhe vai pro log. Continua crua só a recusa da própria rede (quem cancela na tela dela). Coberto em `test/conta-em-dois-logins.test.ts` |
+| ~~Rascunho sem hora virava "amanhã, 9h"~~ | `src/lib/dataDoPost.ts`, `queueTarget` em `src/api.ts` | ✅ corrigido em 28/12/2026 — o compositor inventava a data, a tela a mostrava como escolhida, e "p/ fila" a aceitava com um clique; se já tivesse passado, o post saía no minuto seguinte. Junto saíram dois vizinhos: conta acrescentada a um rascunho ia sozinha pra fila, e "Salvar como rascunho" na edição de um post da fila não tirava ele de lá. Regressão em `test/sem-data.test.ts` |
+| ~~Seletor de data ignorava a data do post~~ | `SchedulePicker.tsx` | ✅ corrigido em 28/12/2026 — lia a data uma vez só, na primeira montagem, e editar um post de 31/12 às 15:30 abria em hoje, sem hora |
+| ~~Editor fechado alcançável pelo teclado~~ | `ComposerModal` em `App.tsx` | ✅ corrigido em 28/12/2026 com `inert` — o formulário inteiro continuava na ordem do Tab e no leitor de tela, invisível. Aberto, agora recebe o foco e o devolve ao fechar |
 | Arrastar ainda não funcionava no **iPhone** | `web/src/lib/usePressDrag.ts`, `web/src/index.css` | ⚠️ corrigido em 18/12/2026, **ainda não conferido num iPhone de verdade**. A correção de 08/09 foi verificada no Chromium com toque simulado, que não tem os gestos do iOS: segurar o dedo numa peça `draggable` levanta o arraste do sistema, e numa imagem abre o menu de salvar/copiar — os dois cancelam o toque logo depois do "pegou". Agora o `draggable` nativo só liga com mouse (`arrasteNativo`), e as peças desligam o menu da imagem e a seleção de texto. Conferido no Chromium como iPhone (nenhuma peça `draggable`, segurar-e-arrastar reordena, soltar não abre o detalhe) e no desktop (arraste de mouse intacto) |
 | ~~Arrastar não funcionava no celular~~ | `web/src/lib/usePressDrag.ts` | ✅ corrigido em 08/09/2026 — o arraste era HTML5 drag-and-drop, que **não dispara a partir do dedo** em navegador nenhum de celular. A grade do Planejar dizia "arraste para reordenar" e no telefone o dedo só rolava a página; a fila de mídia do compositor tinha o mesmo defeito. Agora o toque tem caminho próprio: pressionar e segurar 320ms pega a peça, arrastar move, soltar aplica — mesma matemática de reordenação dos dois casos. Verificado com eventos de toque reais (CDP `Input.dispatchTouchEvent`) na grade e na fila de mídia: pega, marca o destino, chama o `reschedule`, e não abre o detalhe ao soltar |
 | ~~Filtro da Agenda apagava as âncoras da grade~~ | `App.tsx`, `GridPlanner.tsx` | ✅ corrigido em 08/09/2026 — enquanto o Grid IG era a 4ª aba da Agenda, ele recebia a mesma lista de posts das outras três, e `filters.status`/`filters.platform` vão pra QUERY do servidor. Filtrar por "rascunho" apagava os PUBLICADOS, que são justamente as âncoras contra as quais se planeja; filtrar por outra rede esvaziava a grade. O botão de Filtros ficava na mesma fileira das abas, apagado, sem dizer que estava ligado. Agora a tela é destino próprio (**Planejar**) e busca os próprios posts: Instagram, todos os status |
@@ -201,16 +210,55 @@ e, adiante, 2FA.
 | ~~Comentário de post novo nunca era lido~~ | `stepCollectComments` em `src/worker.ts` | ✅ corrigido em 11/12/2026 — a migração 0016 marcou os publicados de então como "devidos agora" e deixou o post NOVO nascer com `next_comments_at` nulo, que o próprio comentário dela descreve como "entra na fila". Mas a consulta exigia `is not null`, e nada preenchia a coluna na publicação: desde 04/08/2026 nenhum post publicado (nem importado) teve comentário lido, e "Quem comenta com você" parou naquele dia. Nulo agora é "devido agora", como já era pra métrica. Regressão em `test/feed-sync.test.ts`; em produção, o primeiro post novo depois do deploy (13/12/2026) teve os comentários lidos no mesmo minuto |
 | ~~Post importado contava no teto do plano gratuito~~ | `postsNoMes` em `src/api.ts` | ✅ corrigido em 11/12/2026 — o teto contava toda linha de `scheduled_posts` do mês, e a importação de histórico grava até centenas de uma vez: quem importava ficava sem poder agendar até virar o mês. Com a varredura automática ficaria pior (todo post feito no app contaria). Importado (`options.imported`) não conta mais. Regressão em `test/limites.test.ts` |
 
+### 6.6 Épicos pra decidir
+
+Trabalho grande que depende de uma decisão antes de virar código.
+
+**Plano grátis, limites e assinatura** — adiado em 28/12/2026. Nada muda no app nem na landing até a
+decisão.
+
+Como está hoje:
+
+| O que a landing diz do grátis | O que o app faz |
+| --- | --- |
+| 1 conta conectada | barra a segunda **rede**, não a segunda conta. Quem tem um Instagram conecta quantos Instagrams e Páginas quiser, porque o `/api/connect` não distingue reconectar de somar. E Instagram e Página, que entram juntos, aparecem como 2 contas |
+| 5 posts por mês | aplica (`POST /api/posts`) |
+| 30 dias de métricas | não aplica: `metricsHistoryDays` existe em `src/lib/billing.ts` e ninguém lê |
+| pilares e "quem comenta com você" só no Pro | libera pra todo mundo |
+
+Os limites só valem pra conta criada desde 13/08/2026 (`LIMITES_DESDE`).
+
+O que decidir, nesta ordem (uma resposta muda a seguinte):
+
+1. **O que o limite conta**: conta, rede ou marca. Sugestão em aberto: **uma marca**, que é um Instagram e
+   a Página do Facebook ligada a ele. Assim o par da Meta, que não dá pra conectar separado, não gasta
+   duas vagas. Falta dizer o que é uma marca pra quem só tem TikTok ou YouTube.
+2. **Quem já passou do limite novo**: mantém o que tem, ou escolhe o que fica.
+3. **O que fica só no Pro**, já que hoje métricas, pilares e comentários estão liberados. E o espaço pra
+   arquivos: são 5 GB pra todo mundo, e a landing anuncia 20 GB no Pro.
+4. **Quando abrir a assinatura**, com que meio de pagamento, e se o teste de 7 dias volta.
+
+O que entra depois da decisão:
+
+- a mesma regra escrita na landing, em Conexões e no Painel, e aplicada no `/api/connect`;
+- uma tela com o plano, o uso do mês e o que acontece no limite;
+- ao bater no limite, o que se ganha e quanto custa, sem perder o rascunho;
+- a cobrança em si (§6.3).
+
+Pronto quando: uma pessoa nova sabe dizer, só lendo a tela, quantas contas pode conectar de graça e o
+que acontece quando tenta passar disso.
+
 ---
 
 ## 7. O que eu conferiria primeiro
 
 Em ordem de risco, não de esforço:
 
-1. **Cobrança.** A landing vende R$ 39/mês e limites de plano gratuito que o código não aplica. Quem
-   assinar hoje paga por algo que já teria de graça, e quem não assinar não é limitado por nada.
-2. **Pinterest sem credencial.** A rede aparece em Conexões e o botão leva a um erro. É uma promessa
-   visível quebrando na primeira tentativa.
+1. **Cobrança.** Continua não existindo. Desde 28/12/2026 a landing não oferece mais o que não há: saíram
+   "Mais escolhido" e "Testar 7 dias grátis", e o Pro mostra o preço dizendo que a assinatura ainda não
+   abriu. A regra do gratuito ainda não é a mesma na landing e no app; a decisão foi adiada e está em §6.6.
+2. **Pinterest sem credencial.** A rede aparece em Conexões dizendo que ainda não dá para conectar, e a
+   landing a anuncia como as outras.
 3. **Acesso do revisor.** Sem isso, o material do App Review não chega a ser avaliado.
 4. **Carrossel nunca publicado.** Quatro caminhos de código escritos a partir da documentação. O do
    Instagram cria os containers-filho e o pai numa tacada só, sem esperar o processamento de cada

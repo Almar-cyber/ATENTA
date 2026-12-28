@@ -91,9 +91,9 @@ describe('trialDaysLeft', () => {
     expect(trialDaysLeft(sub({ plan: 'active' }))).toBe(0);
   });
 
-  // O valor exato importa porque a landing PROMETE ele por extenso ("Testar 7 dias grátis"). Este
+  // O valor exato importa porque, quando a assinatura abrir, a landing promete ele por extenso. Este
   // teste é o que faz alguém lembrar de mudar os dois juntos.
-  it('TRIAL_DAYS é o que a landing promete', () => {
+  it('TRIAL_DAYS é o que a landing vai prometer', () => {
     expect(TRIAL_DAYS).toBe(7);
   });
 });

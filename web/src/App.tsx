@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { BarChart3, CalendarDays, Check, CheckCircle2, CircleFadingPlus, Grid3x3, ImagePlus, LayoutDashboard, Link2, LogOut, Menu, Plus, Settings, Smile } from 'lucide-react';
 import { toast } from 'sonner';
@@ -34,6 +34,7 @@ import { FilterMenu } from '@/components/FilterMenu';
 import { PostDialog } from '@/components/PostDialog';
 import { InstagramAusenteDialog, lerMotivoSemInstagram, type MotivoSemInstagram } from '@/components/InstagramAusenteDialog';
 import { AcessoPerdidoDialog } from '@/components/AcessoPerdidoDialog';
+import { ConexaoFalhouDialog, type ConexaoFalhou } from '@/components/ConexaoFalhouDialog';
 import { AuthView } from '@/components/AuthView';
 import { useSession, signOut, type SessionUser } from '@/lib/auth';
 import { AvatarUsuario } from '@/components/AvatarUsuario';
@@ -323,18 +324,40 @@ function Header({
 function ComposerModal({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    // `defaultPrevented`: o Esc que fechou um diálogo de cima (o seletor de data, o recorte) já foi
+    // usado. Sem isto ele fechava o editor junto.
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  // Este modal não é o `Dialog` do Radix (que desmontaria o compositor), então o foco é por nossa
+  // conta: entra no editor ao abrir e volta pra onde estava ao fechar.
+  const painel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const antes = document.activeElement as HTMLElement | null;
+    painel.current?.focus();
+    return () => {
+      if (antes?.isConnected) antes.focus();
+    };
+  }, [open]);
+
   return (
+    // `inert` enquanto fechado: o editor continua montado, e opacidade zero não tira ninguém da ordem
+    // do Tab nem do leitor de tela. Era um formulário inteiro no fim de toda página.
     <div
+      inert={!open}
       className={`fixed inset-0 z-40 flex items-center justify-center p-4 transition-opacity duration-200 ${open ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
     >
       <div aria-hidden onClick={onClose} className="absolute inset-0 bg-foreground/25 backdrop-blur-[2px]" />
       <div
-        className={`relative z-10 flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-card border-2 border-brand shadow-[6px_6px_0_0_var(--brand)] transition-transform duration-200 ${open ? 'scale-100' : 'scale-95'}`}
+        ref={painel}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Editor de post"
+        tabIndex={-1}
+        className={`relative z-10 flex max-h-[88vh] w-full max-w-4xl outline-none flex-col overflow-hidden rounded-2xl bg-card border-2 border-brand shadow-[6px_6px_0_0_var(--brand)] transition-transform duration-200 ${open ? 'scale-100' : 'scale-95'}`}
       >
         {children}
       </div>
@@ -374,6 +397,7 @@ function Dashboard({
   const [justConnected, setJustConnected] = useState(false);
   const [instagramAusente, setInstagramAusente] = useState<MotivoSemInstagram | null>(null);
   const [acessoPerdido, setAcessoPerdido] = useState(false);
+  const [conexaoFalhou, setConexaoFalhou] = useState<ConexaoFalhou | null>(null);
 
   const openComposer = useCallback(() => setComposerOpen(true), []);
   const closeComposer = useCallback(() => setComposerOpen(false), []);
@@ -411,16 +435,22 @@ function Dashboard({
       setScreen('connections');
       const reason = params.get('reason');
       const missing = reason?.startsWith('missing_') ? reason.slice('missing_'.length) : null;
-      toast.error(
-        missing
-          ? `${err} ainda não está configurado — falta definir o secret ${missing} no Worker (wrangler secret put ${missing}).`
-          : // O texto do limite vem daqui e não do servidor porque a resposta é um REDIRECT 302 pro
-            // app, não um JSON: não há corpo onde carregar a mensagem. O motivo viaja no query
-            // string e a frase mora no cliente.
-            reason === 'limite_contas'
-            ? 'Você já conectou o número de contas do plano gratuito. A assinatura que amplia esse limite ainda não está disponível. Estamos liberando o acesso aos poucos.'
-            : 'Não foi possível conectar a conta. Tente de novo.'
-      );
+      // O texto vem daqui e não do servidor porque a resposta é um REDIRECT 302 pro app, não um
+      // JSON: não há corpo onde carregar a mensagem. O motivo viaja na query string e a frase mora
+      // no cliente. Os dois primeiros acontecem ANTES do consentimento; o resto é a volta dele.
+      if (missing) {
+        toast.error(
+          `${err} ainda não está configurado — falta definir o secret ${missing} no Worker (wrangler secret put ${missing}).`
+        );
+      } else if (reason === 'limite_contas') {
+        toast.error(
+          'Você já conectou o número de contas do plano gratuito. A assinatura que amplia esse limite ainda não está disponível. Estamos liberando o acesso aos poucos.'
+        );
+      } else {
+        setConexaoFalhou({ rede: err, motivo: reason });
+        // Pode ter entrado parte: na Meta, uma Página é gravada antes de a seguinte falhar.
+        reload().catch(() => {});
+      }
     }
     if (connected || err || params.has('tela')) {
       // Sempre '/app', não `window.location.pathname`. Usar o pathname recebido só reproduzia o
@@ -488,6 +518,8 @@ function Dashboard({
         setScreen('scheduler');
       } else if (destino.tipo === 'conexoes') {
         setScreen('connections');
+      } else if (destino.tipo === 'planejar') {
+        setScreen('planner');
       } else if (destino.tipo === 'post') {
         // Abre o post direto — é o destino do Reel de teste, onde estão os números e o link pro
         // Instagram. `abrirPost` já cai na Agenda limpa quando o post não está no que o store
@@ -524,7 +556,7 @@ function Dashboard({
           próprio app do Instagram. Do `sm` pra cima ele volta a ser um card com moldura. */}
       <main className={`min-h-0 flex-1 px-3 pb-3 pt-2 sm:px-6 sm:pb-6 ${screen === 'planner' ? 'max-sm:px-0 max-sm:pb-0' : ''}`}>
         {screen === 'home' ? (
-          <HomeView onIr={irPara} onAbrirPost={abrirPost} />
+          <HomeView onIr={irPara} onAbrirPost={abrirPost} onNovoPost={openComposer} />
         ) : screen === 'connections' ? (
           <ConnectionsView onBack={() => setScreen('scheduler')} />
         ) : screen === 'settings' ? (
@@ -573,7 +605,7 @@ function Dashboard({
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.15 }}
             >
-              {view === 'list' && <ListView posts={visible} onOpen={setSelection} />}
+              {view === 'list' && <ListView posts={visible} onOpen={setSelection} onNovoPost={openComposer} />}
               {view === 'week' && <WeekView posts={visible} onOpen={setSelection} />}
               {view === 'calendar' && <CalendarView posts={visible} onOpen={setSelection} />}
             </motion.div>
@@ -617,6 +649,8 @@ function Dashboard({
       <InstagramAusenteDialog motivo={instagramAusente} onClose={() => setInstagramAusente(null)} />
 
       <AcessoPerdidoDialog open={acessoPerdido} onClose={() => setAcessoPerdido(false)} />
+
+      <ConexaoFalhouDialog falha={conexaoFalhou} onClose={() => setConexaoFalhou(null)} />
 
       <PostDialog selection={selection} onClose={() => setSelection(null)} onTrocar={setSelection} />
     </div>

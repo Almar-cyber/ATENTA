@@ -6,15 +6,16 @@ import type { FollowerRow, PostMetricRow, ProximoPost } from '@/lib/api';
 import { getFollowers, getMetrics } from '@/lib/api';
 import { PLATFORM_FORMATS } from '@/lib/platforms';
 import { fmtQuando } from '@/lib/format';
-import { requestPrefillDate } from '@/lib/composer-bus';
 import { useScheduler } from '@/store';
 import { construirPendencias } from '@/lib/pendencias';
 import type { PainelDestino, Pendencia } from '@/lib/pendencias';
+import { primeirosPassos } from '@/lib/primeirosPassos';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ViewHeader } from '@/components/ui/view-header';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PlatformIcon } from './PlatformIcon';
+import { PrimeirosPassos } from './PrimeirosPassos';
 import { Thumb } from './Thumb';
 
 const nf = new Intl.NumberFormat('pt-BR');
@@ -51,11 +52,14 @@ const CARD_BASE =
 export function HomeView({
   onIr,
   onAbrirPost,
+  onNovoPost,
 }: {
   /** Leva a outra tela, já filtrada quando for o caso. */
   onIr: (destino: PainelDestino) => void;
   /** Abre o detalhe de um destino do bloco "Sai a seguir". */
   onAbrirPost: (postId: string, targetId: string) => void;
+  /** Abre o compositor em branco. Sem sugerir data: quem escolhe quando é a pessoa. */
+  onNovoPost: () => void;
 }) {
   // `summary` vem do store (compartilhado com o sino de notificações do cabeçalho — ver
   // NotificationsBell): buscar de novo aqui criaria dois polls independentes que podem discordar
@@ -95,6 +99,9 @@ export function HomeView({
   }, [metrics, followers]);
 
   const pendencias = useMemo(() => construirPendencias(resumo, accounts), [resumo, accounts]);
+  // Enquanto faltar algum, os blocos que só teriam vazio pra mostrar saem: "Tudo em dia" seria
+  // mentira, e "Nada na fila" repetiria o passo que já está na lista.
+  const passos = useMemo(() => (resumo ? primeirosPassos(accounts, resumo.ja_agendou) : null), [resumo, accounts]);
 
   return (
     <Card className="h-full">
@@ -125,73 +132,90 @@ export function HomeView({
              ser a faixa achatada que a grade veio substituir. O módulo constante é o que faz uma
              grade parecer uma grade; sobra à direita lê-se como "são três", não como defeito. */
           <div className="mx-auto w-full max-w-[1500px] space-y-6">
-            <Secao titulo="Precisa de você">
-              {pendencias.length === 0 ? (
-                <EmptyState art="comemorando" size="sm" title="Tudo em dia">
-                  Nada esperando por você — o que está na fila sai sozinho no horário marcado.
-                </EmptyState>
-              ) : (
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                  {pendencias.map((p, i) => (
-                    <PendenciaCard key={p.id} p={p} i={i} onIr={() => onIr(p.destino)} />
-                  ))}
-                </div>
-              )}
-            </Secao>
-
-            <Secao titulo="Sai a seguir">
-              {resumo.proximos.length === 0 ? (
-                <EmptyState
-                  art="tranquilo"
-                  size="sm"
-                  title="Nada na fila"
-                  action={
-                    <Button size="lg" onClick={() => requestPrefillDate(daquiUmaHora())}>
-                      <Plus className="size-4" />
-                      Agendar post
-                    </Button>
-                  }
-                >
-                  O que você agendar aparece aqui, na ordem em que vai sair.
-                </EmptyState>
-              ) : (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                  {resumo.proximos.map((p, i) => (
-                    <ProximoCard key={p.target_id} p={p} i={i} onAbrir={() => onAbrirPost(p.post_id, p.target_id)} />
-                  ))}
-                </div>
-              )}
-            </Secao>
-
-            <Secao titulo="Como foi">
-              {/* Sem nenhuma métrica ainda, três zeros dizem "seus posts não renderam nada" — que é
-                  falso e desanimador. Uma linha convidando pro Insights é honesta. */}
-              {metrics.length === 0 ? (
-                <LinhaInsights onIr={() => onIr({ tipo: 'insights' })}>
-                  Nenhuma métrica coletada ainda.
-                </LinhaInsights>
-              ) : (
-                <div className="space-y-3">
+            {(pendencias.length > 0 || !passos) && (
+              <Secao titulo="Precisa de você">
+                {pendencias.length === 0 ? (
+                  <EmptyState art="comemorando" size="sm" title="Tudo em dia">
+                    Nada esperando por você — o que está na fila sai sozinho no horário marcado.
+                  </EmptyState>
+                ) : (
                   <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                    <Numero icone={<Eye className="size-4" />} rotulo="Alcance" valor={n(desempenho.alcance)} />
-                    <Numero icone={<Heart className="size-4" />} rotulo="Curtidas" valor={n(desempenho.curtidas)} />
-                    <Numero
-                      icone={desempenho.saldo < 0 ? <TrendingDown className="size-4" /> : <TrendingUp className="size-4" />}
-                      rotulo="Saldo de seguidores"
-                      valor={desempenho.temSeguidores ? signed(desempenho.saldo) : '—'}
-                    />
-                    <Numero
-                      icone={<Send className="size-4" />}
-                      rotulo="Publicações"
-                      valor={n(resumo.por_status.published ?? metrics.length)}
-                    />
+                    {pendencias.map((p, i) => (
+                      <PendenciaCard key={p.id} p={p} i={i} onIr={() => onIr(p.destino)} />
+                    ))}
                   </div>
+                )}
+              </Secao>
+            )}
+
+            {passos && (
+              <Secao titulo="Primeiros passos">
+                <PrimeirosPassos
+                  passos={passos}
+                  onConectar={() => onIr({ tipo: 'conexoes' })}
+                  onAgendar={onNovoPost}
+                  onPlanejar={() => onIr({ tipo: 'planejar' })}
+                />
+              </Secao>
+            )}
+
+            {(resumo.proximos.length > 0 || !passos) && (
+              <Secao titulo="Sai a seguir">
+                {resumo.proximos.length === 0 ? (
+                  <EmptyState
+                    art="tranquilo"
+                    size="sm"
+                    title="Nada na fila"
+                    action={
+                      <Button size="lg" onClick={onNovoPost}>
+                        <Plus className="size-4" />
+                        Agendar post
+                      </Button>
+                    }
+                  >
+                    O que você agendar aparece aqui, na ordem em que vai sair.
+                  </EmptyState>
+                ) : (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                    {resumo.proximos.map((p, i) => (
+                      <ProximoCard key={p.target_id} p={p} i={i} onAbrir={() => onAbrirPost(p.post_id, p.target_id)} />
+                    ))}
+                  </div>
+                )}
+              </Secao>
+            )}
+
+            {(metrics.length > 0 || !passos) && (
+              <Secao titulo="Como foi">
+                {/* Sem nenhuma métrica ainda, três zeros dizem "seus posts não renderam nada" — que é
+                    falso e desanimador. Uma linha convidando pro Insights é honesta. */}
+                {metrics.length === 0 ? (
                   <LinhaInsights onIr={() => onIr({ tipo: 'insights' })}>
-                    Somando tudo o que já foi publicado.
+                    Nenhuma métrica coletada ainda.
                   </LinhaInsights>
-                </div>
-              )}
-            </Secao>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                      <Numero icone={<Eye className="size-4" />} rotulo="Alcance" valor={n(desempenho.alcance)} />
+                      <Numero icone={<Heart className="size-4" />} rotulo="Curtidas" valor={n(desempenho.curtidas)} />
+                      <Numero
+                        icone={desempenho.saldo < 0 ? <TrendingDown className="size-4" /> : <TrendingUp className="size-4" />}
+                        rotulo="Saldo de seguidores"
+                        valor={desempenho.temSeguidores ? signed(desempenho.saldo) : '—'}
+                      />
+                      <Numero
+                        icone={<Send className="size-4" />}
+                        rotulo="Publicações"
+                        valor={n(resumo.por_status.published ?? metrics.length)}
+                      />
+                    </div>
+                    <LinhaInsights onIr={() => onIr({ tipo: 'insights' })}>
+                      Somando tudo o que já foi publicado.
+                    </LinhaInsights>
+                  </div>
+                )}
+              </Secao>
+            )}
           </div>
         )}
       </CardContent>
@@ -338,10 +362,4 @@ function LinhaInsights({ children, onIr }: { children: ReactNode; onIr: () => vo
       </span>
     </button>
   );
-}
-
-/** Mesma âncora que o vazio da lista usa: uma hora à frente, no formato do input datetime-local. */
-function daquiUmaHora(): string {
-  const d = new Date(Date.now() + 60 * 60 * 1000);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }

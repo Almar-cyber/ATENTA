@@ -3,7 +3,7 @@ import type { DragEvent } from 'react';
 import { motion } from 'motion/react';
 import { CalendarPlus, Clapperboard, Grid3x3, HelpCircle, ImagePlus, ImageIcon, Layers, Lightbulb, Loader2, PenLine, Plus, Undo2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import type { GridPreview, Post, Target } from '@/lib/types';
+import type { Account, GridPreview, Post, Target } from '@/lib/types';
 import { ALLOWED_MIME_TYPES, isVideoMime } from '@/lib/platforms';
 import { fmtDateTime } from '@/lib/format';
 import { readMediaMetadata } from '@/lib/mediaMetadata';
@@ -30,6 +30,7 @@ import type { Movable } from '@/lib/gridOrder';
 import { useScheduler } from '@/store';
 import { IdeaSidebar } from './IdeaSidebar';
 import { InstagramProfileHeader } from './InstagramProfileHeader';
+import { PerfilSemConta } from './PerfilSemConta';
 import type { FormatoCriar } from './InstagramProfileHeader';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -58,7 +59,10 @@ export function GridPlanner({
     [accounts]
   );
   const [contaId, setContaId] = useState<string>('');
-  const igAccount = igAccounts.find((a) => a.id === contaId) ?? igAccounts[0];
+  // `undefined` = nenhum Instagram ativo. A conta desativada (desconectada, só pelo histórico) não conta
+  // como caída: ali foi a pessoa que quis.
+  const igAccount: Account | undefined = igAccounts.find((a) => a.id === contaId) ?? igAccounts[0];
+  const caiu = accounts.some((a) => a.platform === 'instagram' && a.status === 'needs_reauth');
 
   // OS POSTS SÃO BUSCADOS AQUI, e não recebidos da Agenda. Os filtros da Agenda (status e
   // plataforma) vão pra QUERY do servidor, então a lista do store chega já cortada por eles — e a
@@ -122,10 +126,13 @@ export function GridPlanner({
   // `hidden lg:block` porque a lista tem estado (o campo de texto, o input de arquivo): esconder
   // por CSS deixaria duas cópias vivas, cada uma com o seu.
   const largo = useMediaQuery('(min-width: 1024px)');
-  const [aba, setAba] = useState<'grade' | 'reels' | 'ideias'>('grade');
+  // `null` até a pessoa escolher. Sem conta, no celular, a porta é a aba Ideias: a grade ainda não tem o
+  // perfil pra mostrar, e escrever uma ideia é o que dá pra fazer já.
+  const [aba, setAba] = useState<'grade' | 'reels' | 'ideias' | null>(null);
   // Do `lg` pra cima não existe aba Ideias (elas estão no card ao lado): quem estava nela ao
   // alargar a janela cai na Grade em vez de num perfil sem conteúdo embaixo das abas.
-  const abaAtual = largo && aba === 'ideias' ? 'grade' : aba;
+  const abaEscolhida = aba ?? (igAccount ? 'grade' : 'ideias');
+  const abaAtual = (largo && abaEscolhida === 'ideias') || (!igAccount && abaEscolhida === 'reels') ? 'grade' : abaEscolhida;
   const [undo, setUndo] = useState<Movable[] | null>(null);
   const dragKey = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -133,7 +140,8 @@ export function GridPlanner({
   // Só os destinos da conta escolhida chegam na montagem: `buildTiles` filtra por REDE, não por
   // conta — com dois Instagrams, os dois perfis caíam no mesmo quadriculado.
   const postsDaConta = useMemo(() => {
-    if (!igAccount) return posts;
+    // Sem perfil não há de quem mostrar post: a grade fica só com as ideias.
+    if (!igAccount) return [];
     const out: Post[] = [];
     for (const post of posts) {
       const targets = post.targets.filter((t) => t.account_id === igAccount.id);
@@ -230,6 +238,8 @@ export function GridPlanner({
         });
       }
       await refreshPreviews();
+      // No celular o "Adicionar arte" aparece com qualquer aba aberta: mostra onde a arte foi parar.
+      setAba('grade');
       toast.success(accepted.length > 1 ? `${accepted.length} ideias na grade.` : 'Ideia na grade.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
@@ -410,6 +420,12 @@ export function GridPlanner({
       >
         {adding ? <Loader2 className="size-5 animate-spin" /> : <ImagePlus className="size-5" />}
       </button>
+      {/* Sem perfil, um quadrado sozinho no canto não parece uma grade. Os lugares vazios desenham as
+          três fileiras que a pessoa vai preencher. */}
+      {!igAccount &&
+        Array.from({ length: Math.max(0, 8 - tiles.length) }, (_, i) => (
+          <div key={`vago-${i}`} aria-hidden className="aspect-[3/4] bg-muted/40" />
+        ))}
     </div>
 
       {feedError && (
@@ -491,35 +507,11 @@ export function GridPlanner({
     <IdeaSidebar ideias={previews} onRefresh={refreshPreviews} onAgendar={onSchedulePreview} onRemover={onRemovePreview} />
   );
 
-  // Sem conta de Instagram ativa a grade não tem o que ancorar: não há feed, e nenhum post agendado
-  // pode existir. Um quadriculado vazio pareceria defeito — diga o que fazer.
+  // Sem conta de Instagram ativa a tela CONTINUA: some o que é do perfil (números, Reels, Stories) e
+  // ficam a grade e as Ideias, que são da pessoa e não da conta. Ver `PerfilSemConta`.
   // O `loading` é o que impede isto de PISCAR: `accounts` nasce vazio, então sem ele toda visita
-  // abria em "Nenhum Instagram conectado" por uma fração de segundo — um vazio que mente é pior que
-  // nenhum.
+  // abria sem perfil por uma fração de segundo — um vazio que mente é pior que nenhum.
   if (loading) return erro ? <EmptyState title="Não consegui carregar seu perfil">{erro}</EmptyState> : null;
-  if (!igAccount) {
-    // O recuo no celular vem daqui e não do <main>: esta tela tira o recuo dele pra o perfil
-    // encostar nas bordas, e um card de estado vazio colado na borda da tela pareceria cortado.
-    return (
-      <div className="h-full max-sm:px-3 max-sm:pb-3 max-sm:pt-2">
-        <Card className="h-full">
-          <ViewHeader title="Planejar" description="A grade do perfil, e as ideias sem data." />
-          <CardContent className="min-h-0 flex-1 overflow-hidden">
-            <EmptyState
-              title="Nenhum Instagram conectado"
-              action={
-                <Button size="lg" onClick={onOpenConnections}>
-                  Conectar Instagram
-                </Button>
-              }
-            >
-              Esta tela monta a grade do seu perfil com o que já foi publicado e o que está agendado.
-            </EmptyState>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
 
   return (
     // O PERFIL TEM ESPAÇO PRÓPRIO: um painel da largura de um celular, que imita a tela de perfil do
@@ -533,7 +525,7 @@ export function GridPlanner({
     // depois de 24+ quadrados. A partir do `lg` sobra largura, e as ideias saem pra um card ao lado.
     <div className="flex h-full gap-6">
       <section
-        aria-label={`Perfil de ${igAccount.display_name}`}
+        aria-label={igAccount ? `Perfil de ${igAccount.display_name}` : 'Sua grade'}
         className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-card max-sm:border-t sm:mx-auto sm:max-w-xl sm:rounded-2xl sm:border-2 sm:border-brand sm:shadow-[4px_4px_0_0_var(--brand)] lg:mx-0 lg:w-[440px] lg:max-w-none lg:shrink-0 xl:w-[480px]"
       >
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -544,7 +536,9 @@ export function GridPlanner({
           <div className="sticky top-0 z-20 flex h-12 items-center gap-1 border-b bg-card/95 px-2 backdrop-blur">
             {/* O @ é o seletor de conta, como no app: tocar no nome do perfil troca de perfil. Com
                 uma conta só ele é só o nome — uma seta que não abre nada é um convite falso. */}
-            {igAccounts.length > 1 ? (
+            {!igAccount ? (
+              <span className="truncate px-2 text-base font-bold">Sua grade</span>
+            ) : igAccounts.length > 1 ? (
               <Select value={igAccount.id} onValueChange={setContaId}>
                 <SelectTrigger
                   aria-label="Perfil desta grade"
@@ -597,15 +591,24 @@ export function GridPlanner({
             </div>
           </div>
 
-          <InstagramProfileHeader
-            account={igAccount}
-            profile={profile}
-            adding={adding}
-            onAddArt={() => fileRef.current?.click()}
-            onCriar={criar}
-            anel={anel}
-            onAbrirStory={(q) => onOpen({ post: q.post, target: q.target })}
-          />
+          {igAccount ? (
+            <InstagramProfileHeader
+              account={igAccount}
+              profile={profile}
+              adding={adding}
+              onAddArt={() => fileRef.current?.click()}
+              onCriar={criar}
+              anel={anel}
+              onAbrirStory={(q) => onOpen({ post: q.post, target: q.target })}
+            />
+          ) : (
+            <PerfilSemConta
+              caiu={caiu}
+              adding={adding}
+              onAddArt={() => fileRef.current?.click()}
+              onOpenConnections={onOpenConnections}
+            />
+          )}
           <input
             ref={fileRef}
             type="file"
@@ -619,7 +622,7 @@ export function GridPlanner({
               cima as ideias estão no card ao lado. */}
           <div role="tablist" aria-label="O que mostrar" className="flex border-b">
             <Aba ativa={abaAtual === 'grade'} onClick={() => setAba('grade')} icon={Grid3x3} rotulo="Grade" />
-            <Aba ativa={abaAtual === 'reels'} onClick={() => setAba('reels')} icon={Clapperboard} rotulo="Reels" />
+            {igAccount && <Aba ativa={abaAtual === 'reels'} onClick={() => setAba('reels')} icon={Clapperboard} rotulo="Reels" />}
             {!largo && (
               <Aba ativa={abaAtual === 'ideias'} onClick={() => setAba('ideias')} icon={Lightbulb} rotulo="Ideias" contagem={previews.length} />
             )}
