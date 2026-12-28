@@ -76,18 +76,23 @@ const PERFIL = {
   media_count: 78,
 };
 
-/** Meta falsa: responde a lista de mídia e o nó do usuário cada um com o que o caso pedir. */
-function meta({ midia, perfil }: { midia: [number, unknown]; perfil: [number, unknown] }) {
+type Resposta = [number, unknown];
+
+/** Meta falsa: a lista de mídia, as colabs e o nó do usuário respondem cada um o que o caso pedir. */
+function meta({ midia, perfil, colabs = [200, { data: [] }] }: { midia: Resposta; perfil: Resposta; colabs?: Resposta | 'cai' }) {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input);
-    const ehMidia = url.includes(`/${IG_USER}/media?`);
-    const [status, corpo] = ehMidia ? midia : perfil;
+    const ehColab = url.includes(`/${IG_USER}/collaborative_media?`);
+    if (ehColab && colabs === 'cai') throw new Error('conexão caiu');
+    const ehMidia = ehColab || url.includes(`/${IG_USER}/media?`);
+    const [status, corpo] = ehColab ? (colabs as Resposta) : ehMidia ? midia : perfil;
     // Como a Meta: só volta o campo que foi PEDIDO em `fields`. Sem isto, tirar o
     // `media_product_type` da busca passaria aqui e a aba Reels ficaria vazia em produção.
     const pedidos = new Set((new URL(url).searchParams.get('fields') ?? '').split(','));
     const filtrado =
       ehMidia && status === 200
         ? {
+            ...(corpo as object),
             data: ((corpo as { data: Array<Record<string, unknown>> }).data ?? []).map((m) =>
               Object.fromEntries(Object.entries(m).filter(([k]) => pedidos.has(k)))
             ),
@@ -178,6 +183,70 @@ describe('GET /api/feed/:accountId — perfil do Instagram', () => {
       followers_count: null,
       follows_count: null,
       media_count: null,
+    });
+  });
+
+  // Colab publicada por OUTRO perfil: está na grade do app, e `/media` não a devolve. Foi relatado
+  // como "o último Reels não aparece, a grade não está certa".
+  describe('colabs', () => {
+    const colab = (id: string, timestamp: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      media_type: 'VIDEO',
+      media_product_type: 'REELS',
+      thumbnail_url: `https://scontent.cdninstagram.com/${id}.jpg`,
+      permalink: `https://www.instagram.com/reel/${id}/`,
+      timestamp,
+      ...extra,
+    });
+    const ids = (body: { items: unknown[] }) => (body.items as Array<{ id: string }>).map((i) => i.id);
+    const anotado = async () =>
+      (await env.DB.prepare(`select json_extract(extra, '$.colabs') as v from accounts where id = ?`).bind(CONTA).first<{ v: string | null }>())?.v;
+
+    it('entra na grade na data dela, como Reel e com capa', async () => {
+      meta({
+        midia: [200, MIDIA],
+        perfil: [200, PERFIL],
+        colabs: [200, { data: [colab('c1', '2026-11-05T12:00:00+0000'), colab('c2', '2026-10-31T12:00:00+0000')] }],
+      });
+      const body = await feed();
+      expect(ids(body)).toEqual(['c1', 'm1', 'c2', 'm2', 'm3']);
+      expect(body.items[0]).toMatchObject({ is_reel: true, thumbnail_url: 'https://scontent.cdninstagram.com/c1.jpg' });
+      expect(await anotado()).toBe('2');
+    });
+
+    it('vídeo sem media_url (download desligado pelo dono) ainda tem capa', async () => {
+      meta({ midia: [200, MIDIA], perfil: [200, PERFIL], colabs: [200, { data: [colab('c1', '2026-11-05T12:00:00+0000')] }] });
+      expect((await feed()).items[0]).toMatchObject({ id: 'c1', thumbnail_url: 'https://scontent.cdninstagram.com/c1.jpg' });
+    });
+
+    it('a mesma mídia nas duas listas aparece uma vez', async () => {
+      meta({ midia: [200, MIDIA], perfil: [200, PERFIL], colabs: [200, { data: [colab('m2', '2026-10-30T12:00:00+0000')] }] });
+      expect(ids(await feed())).toEqual(['m1', 'm2', 'm3']);
+    });
+
+    it('com mais páginas em /media, colab mais antiga que a página fica de fora', async () => {
+      const colabs: Resposta = [200, { data: [colab('nova', '2026-11-05T12:00:00+0000'), colab('velha', '2024-01-01T12:00:00+0000')] }];
+      meta({ midia: [200, { ...MIDIA, paging: { next: 'https://graph.facebook.com/proxima' } }], perfil: [200, PERFIL], colabs });
+      expect(ids(await feed())).toEqual(['nova', 'm1', 'm2', 'm3']);
+      // Sem próxima página o perfil inteiro está ali: a antiga tem lugar certo no fim.
+      meta({ midia: [200, MIDIA], perfil: [200, PERFIL], colabs });
+      expect(ids(await feed())).toEqual(['nova', 'm1', 'm2', 'm3', 'velha']);
+    });
+
+    it('recusa não apaga a grade, e deixa o código anotado sem o texto', async () => {
+      meta({ midia: [200, MIDIA], perfil: [200, PERFIL], colabs: [400, { error: { message: 'nope 1784', code: 10 } }] });
+      const body = await feed();
+      expect(ids(body)).toEqual(['m1', 'm2', 'm3']);
+      expect(body.error).toBeUndefined();
+      expect(await anotado()).toBe('erro 10');
+    });
+
+    it('conexão que cai não apaga a grade', async () => {
+      meta({ midia: [200, MIDIA], perfil: [200, PERFIL], colabs: 'cai' });
+      const body = await feed();
+      expect(ids(body)).toEqual(['m1', 'm2', 'm3']);
+      expect(body.error).toBeUndefined();
+      expect(await anotado()).toBe('erro sem resposta');
     });
   });
 });
