@@ -226,7 +226,9 @@ aparência do feed:
 **O que ainda vai sair fica sempre na frente do que já foi publicado**, como no Instagram, seja qual for a
 data em que a ideia foi anotada. E a ideia cuja arte já está num post da grade não aparece de novo.
 
-Arrastar reordena, e cada espécie se move de um jeito:
+Arrastar reordena: no celular, segure um instante e leve; no computador, clique e leve. A peça segue o dedo, as
+outras abrem espaço, e a ordem vale assim que você solta (se o servidor recusar, ela volta e a tela diz por
+quê). Perto da borda a grade rola sozinha, e Esc devolve a peça. Cada espécie se move de um jeito:
 
 - **Agendado**: os **horários não mudam de valor** — o conjunto de `scheduled_for` é o mesmo, só é
   redistribuído na nova ordem (o tile que passou a ser o mais antigo fica com o horário mais cedo).
