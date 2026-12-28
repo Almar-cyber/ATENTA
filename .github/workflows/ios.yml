@@ -113,7 +113,9 @@ jobs:
             xcrun simctl io "$DEVICE" screenshot "capturas/tela-${t}s.png"
             if rodando; then echo "${t}s: app rodando"; else echo "${t}s: app NÃO está rodando"; fi
           done
-          if ! rodando; then
+          ficou=0
+          if rodando; then ficou=1; fi
+          if [ "$ficou" = 0 ]; then
             echo "Abrindo de novo, com o sistema já assentado"
             abrir 2 || echo "não abriu"
             sleep 25
@@ -128,6 +130,11 @@ jobs:
             --predicate 'process == "App" OR eventMessage CONTAINS "co.atenta.app"' \
             > capturas/registro.txt 2>&1 || true
           tail -n 120 capturas/registro.txt
+          # Compilar não basta: app que fecha ao abrir é falha, com as pistas já guardadas acima.
+          if [ "$ficou" = 0 ]; then
+            echo "::error::O app não ficou aberto no simulador. Ver as capturas e app-saida-1.txt em Artifacts."
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SITE } from '../capacitor.config.ts';
+import config, { SITE } from '../capacitor.config.ts';
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), '..');
 const destino = join(raiz, 'app-shell');
@@ -21,9 +21,15 @@ if (!offline.includes(tentarDeNovo)) {
 }
 writeFileSync(join(destino, 'offline.html'), offline.replace(tentarDeNovo, `<a href="${SITE}/app">`));
 
-// O Capacitor exige um index.html no webDir, mesmo sem usá-lo: com server.url, o app abre o site.
-writeFileSync(
-  join(destino, 'index.html'),
-  `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=${SITE}/app"><title>ATENTA</title>\n`
-);
+// O Capacitor exige no webDir o arquivo do caminho inicial, mesmo sem usá-lo: com server.url o app
+// abre o site, mas antes ele confere se `webDir/<appStartPath>` existe aqui e, se não existir,
+// ENCERRA o app (exit(1) em CAPBridgeViewController.loadWebView). Com appStartPath 'app', é a pasta
+// app/ que precisa existir; o index.html da raiz fica pro caso de o caminho inicial sair um dia.
+const redireciona = `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=${SITE}/app"><title>ATENTA</title>\n`;
+writeFileSync(join(destino, 'index.html'), redireciona);
+const inicio = config.server?.appStartPath?.replace(/^\/+|\/+$/g, '');
+if (inicio) {
+  mkdirSync(join(destino, inicio), { recursive: true });
+  writeFileSync(join(destino, inicio, 'index.html'), redireciona);
+}
 console.log('app-shell/ pronto');
