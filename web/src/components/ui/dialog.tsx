@@ -56,10 +56,13 @@ function DialogContent({
   return (
     <DialogPortal>
       <DialogOverlay />
+      {/* Centralizado na área que o iPhone deixa livre, não na tela inteira: no app (web/ios) a página
+          vai de borda a borda, e o meio da tela fica mais perto do relógio que da barra de início.
+          No navegador os dois env() são zero e é o centro de sempre. */}
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground border-2 border-brand shadow-[6px_6px_0_0_var(--brand)] duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "fixed top-[calc(50%_+_(env(safe-area-inset-top)_-_env(safe-area-inset-bottom))_/_2)] left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground border-2 border-brand shadow-[6px_6px_0_0_var(--brand)] duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
         {...props}

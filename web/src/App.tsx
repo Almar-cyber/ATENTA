@@ -41,6 +41,7 @@ import { AvatarUsuario } from '@/components/AvatarUsuario';
 import { AvatarDialog } from '@/components/AvatarDialog';
 import { ConfiguracoesView } from '@/components/ConfiguracoesView';
 import type { DialogSelection } from '@/components/PostDialog';
+import { aoTocarNoAviso, sincronizarAvisos } from '@/lib/avisosNoAparelho';
 
 /** As telas do app. `connections` fica fora da navegação — chega pelo menu da conta. */
 type Screen = 'home' | 'scheduler' | 'planner' | 'connections' | 'insights' | 'settings';
@@ -361,7 +362,7 @@ function Dashboard({
   onSignedOut: () => void;
   onProfileChanged: () => void;
 }) {
-  const { posts, accounts, filters, setFilters, reload } = useScheduler();
+  const { posts, accounts, filters, setFilters, reload, loading } = useScheduler();
   const [view, setView] = useState<View>('list');
   // O Painel é a tela inicial: o app não tinha porta de entrada, você caía direto numa lista sem
   // nenhuma leitura do todo — e o rascunho, que é a peça mais fácil de esquecer, não aparecia em
@@ -404,6 +405,10 @@ function Dashboard({
       else if (semInstagram) setInstagramAusente(semInstagram);
       else setJustConnected(true);
       reload().catch(() => {});
+    } else if (params.get('tela') === 'conexoes') {
+      // Quem chega assim veio do app de iPhone, que ainda conecta as redes pelo Safari
+      // (lib/conectar.ts): cai direto onde está o botão.
+      setScreen('connections');
     } else if (err) {
       setScreen('connections');
       const reason = params.get('reason');
@@ -425,7 +430,7 @@ function Dashboard({
         reload().catch(() => {});
       }
     }
-    if (connected || err) {
+    if (connected || err || params.has('tela')) {
       // Sempre '/app', não `window.location.pathname`. Usar o pathname recebido só reproduzia o
       // endereço em que a pessoa caiu — e o callback antigo mandava pra raiz, que é a LANDING. A
       // URL ficava em '/', o app seguia funcionando, e no primeiro F5 aparecia a página de vendas.
@@ -455,6 +460,31 @@ function Dashboard({
     [posts, setFilters]
   );
 
+  // App de iPhone: o aviso marcado no aparelho na hora de cada Story do "eu posto no app"
+  // (lib/avisosNoAparelho.ts). A marca muda só quando um desses Stories muda de hora ou de estado, e
+  // não a cada volta do poll — senão seria uma busca a mais por minuto.
+  const marcaDosAvisos = useMemo(
+    () =>
+      posts
+        .flatMap((p) => p.targets.filter((t) => t.options?.lembrete === true).map((t) => `${t.id}:${t.status}:${p.scheduled_for}`))
+        .join('|'),
+    [posts]
+  );
+  useEffect(() => {
+    void sincronizarAvisos();
+  }, [marcaDosAvisos]);
+
+  // Tocar no aviso abre o post. Se foi o toque que abriu o app, a agenda ainda está chegando: o
+  // pedido espera por ela, em vez de cair na Agenda vazia.
+  const [avisoTocado, setAvisoTocado] = useState<{ postId: string; targetId: string } | null>(null);
+  useEffect(() => aoTocarNoAviso((postId, targetId) => setAvisoTocado({ postId, targetId })), []);
+  useEffect(() => {
+    if (!avisoTocado) return;
+    if (loading && !posts.some((p) => p.id === avisoTocado.postId)) return;
+    setAvisoTocado(null);
+    abrirPost(avisoTocado.postId, avisoTocado.targetId);
+  }, [avisoTocado, posts, loading, abrirPost]);
+
   // Uma pendência do Painel leva à Agenda JÁ FILTRADA — é o que transforma a linha em ação em vez
   // de recado. Sem aplicar o filtro, "3 rascunhos ficaram pra trás" devolveria a pessoa pra mesma
   // lista onde eles estavam escondidos, que é exatamente o problema que o Painel existe pra evitar.
@@ -481,7 +511,7 @@ function Dashboard({
   // h-dvh (dynamic viewport height), não h-screen/100vh: no iOS o 100vh ignora a barra de endereço
   // e fica mais alto que a área visível, sobrando um branco rolável embaixo.
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
+    <div className="area-segura flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       <Header
         screen={screen}
         onNavigate={setScreen}
@@ -609,7 +639,7 @@ export default function App() {
   // `loading` renderiza vazio de propósito: mostrar a tela de entrar enquanto a sessão é conferida
   // faria quem já está logado ver um pisca de login a cada refresh. Fundo da marca em vez de
   // branco puro pra troca não dar flash.
-  if (session.status === 'loading') return <div className="min-h-dvh bg-background" />;
+  if (session.status === 'loading') return <div className="area-segura min-h-dvh bg-background" />;
 
   if (session.status === 'out') return <AuthView onAuthenticated={() => void refresh()} />;
 

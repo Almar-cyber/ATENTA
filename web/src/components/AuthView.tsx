@@ -148,7 +148,7 @@ export function AuthView({ onAuthenticated }: { onAuthenticated: () => void }) {
     // Split: formulário à esquerda, vídeo à direita. Separar os dois é o que permite o vídeo ficar
     // LIMPO — enquanto ele era fundo do formulário, todo texto por cima dependia de um véu, e o véu
     // era o que o transformava em textura borrada. Cada lado agora resolve o seu.
-    <div className="flex min-h-dvh bg-secondary">
+    <div className="area-segura flex min-h-dvh bg-secondary">
       <div className="flex w-full flex-col items-center justify-center px-4 py-10 lg:w-1/2">
         <motion.div
           initial={{ opacity: 0, y: 12 }}

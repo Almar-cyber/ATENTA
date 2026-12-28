@@ -287,6 +287,7 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | POST | `/api/post-targets/:id/postei` | "Já postei": o Story do "eu posto no app" vira `published`. Recusa (409) destino comum — o poller também o publicaria, e sairia duas vezes |
 | DELETE | `/api/post-targets/:id` | apaga o destino, e o post junto se era o último |
 | POST | `/api/media` | upload direto (≤60MB) |
+| GET | `/api/app` | o que o app de iPhone precisa saber do servidor: hoje só o `meta_app_id` (o `META_APP_ID` do Worker, `null` sem ele), que vai no "Abrir no Instagram". Não é segredo — está na URL de todo consentimento da Meta —, mas mora num secret, e é por aqui que ele sai em vez de ser copiado pra dentro do app |
 | POST | `/api/profile/excluir` | exclui a conta de quem está logado, com tudo o que é dela, no D1 e no R2 (`src/lib/excluirConta.ts`). Pede `senha` no corpo mesmo com sessão aberta — senha errada ou ausente é 400 e nada sai. Mesmo freio por IP do login (`LOGIN_LIMITE`). Derruba o cookie de sessão na resposta. Exigido pela App Store e pelo Google Play |
 | PUT/DELETE | `/api/profile/avatar` | avatar do usuário: guarda as ESCOLHAS (~140 bytes de JSON), não uma imagem. O desenho é montado no navegador pelo Open Peeps (CC0), então não há upload, cota nem purge. Toda variante passa por allowlist (`src/lib/avatar.ts`) porque o valor volta pra dentro de um `<svg>`. Nulo = usa o padrão derivado do id, ninguém fica sem rosto |
 | POST/PUT | `/api/media/multipart/*` | upload em partes — acima de 60MB estoura o limite de corpo (100MB) e de memória (128MB) do Worker |
@@ -324,6 +325,8 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | Varredura do feed (o que foi postado no app entra na medição) | `src/metrics/feedSync.ts` |
 | Prompt e teto da legenda por IA | `src/lib/legenda.ts` |
 | PWA: manifesto, service worker, página offline, ícones | `web/public/manifest.webmanifest`, `web/public/sw.js`, `web/public/offline.html`, `web/public/icons/` |
+| App de iPhone: configuração, lado nativo, compilação | `web/capacitor.config.ts`, `web/ios/App/App/AtentaNativo.swift`, `.github/workflows/ios.yml` |
+| O que o site faz diferente dentro do app | `web/src/lib/nativo.ts`, `web/src/lib/conectar.ts`, `web/src/lib/avisosStory.ts` (quais avisos, com teste), `web/src/lib/avisosNoAparelho.ts` |
 | Espelho das regras no cliente | `web/src/lib/platforms.ts` |
 | Matemática de reordenação da grade | `web/src/lib/gridOrder.ts` |
 | Design system visual | [`web/design.md`](web/design.md) |

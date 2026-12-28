@@ -196,6 +196,11 @@ export async function handleApiRequest(request: Request, url: URL, env: Env, own
   // Excluir a conta inteira. POST e não DELETE porque leva a senha no corpo — DELETE com corpo é
   // descartado por parte dos intermediários.
   if (pathname === '/api/profile/excluir' && method === 'POST') return excluirConta(request, owner, env);
+  // O que o app de iPhone (web/ios) precisa saber do servidor. Hoje só o ID do app da Meta, que vai
+  // junto no "Abrir no Instagram": desde 2023 o Instagram recusa o Story sem ele. Não é segredo (está
+  // na URL de todo consentimento da Meta), mas mora num secret do Worker, e é por aqui que ele sai,
+  // em vez de ser copiado pra dentro do app.
+  if (pathname === '/api/app' && method === 'GET') return jsonResponse({ meta_app_id: env.META_APP_ID || null });
   // Upload em partes: o navegador fatia o arquivo, então nem o limite de corpo da requisição
   // (100MB no plano free) nem a memória do Worker (128MB) são atingidos por vídeos grandes.
   if (pathname === '/api/media/multipart/start' && method === 'POST') return multipartStart(request, owner, env);
