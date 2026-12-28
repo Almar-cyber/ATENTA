@@ -200,7 +200,8 @@ O que dá pra fazer:
 
 **É onde o app abre pra quem tem Instagram conectado**, já no seu perfil. Quem não tem abre no Painel, com os
 primeiros passos. Quando nada novo está planejado, o primeiro quadrado da grade é o lugar da **próxima peça**:
-tocar escolhe uma foto, e ela aparece no perfil antes de existir data ou legenda.
+tocar pergunta se é um **Reel** ou um **Post** e abre o editor já com a conta e o formato. A terceira opção,
+"Só ver uma foto na grade", põe a foto no perfil antes de existir data ou legenda.
 
 **Planejar** é um destino próprio no cabeçalho — Planejar · Painel · Agenda · Insights — e não uma
 quarta aba da Agenda, que é onde nasceu. Duas das três peças que ele mostra não são post agendado

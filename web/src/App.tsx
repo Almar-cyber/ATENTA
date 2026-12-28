@@ -344,9 +344,21 @@ function ComposerModal({ open, onClose, children }: { open: boolean; onClose: ()
   const painel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const antes = document.activeElement as HTMLElement | null;
+    let antes = document.activeElement as HTMLElement | null;
     painel.current?.focus();
+    // O menu que abriu o editor devolve o foco ao botão dele DEPOIS que a animação de fechar acaba, e
+    // aí o teclado ficava na página de trás. Enquanto o editor está aberto, foco que cai lá volta pra
+    // cá. O que o editor abre (recorte, data, listas) fica fora do `<main>` e do cabeçalho, em portal.
+    const aoFocar = (e: FocusEvent) => {
+      const alvo = e.target as HTMLElement;
+      if (painel.current?.contains(alvo) || !alvo.closest('main, header')) return;
+      // O item do menu some junto com ele: o lugar pra onde voltar é o botão que o abriu.
+      if (!antes?.isConnected) antes = alvo;
+      painel.current?.focus();
+    };
+    document.addEventListener('focusin', aoFocar);
     return () => {
+      document.removeEventListener('focusin', aoFocar);
       if (antes?.isConnected) antes.focus();
     };
   }, [open]);

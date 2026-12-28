@@ -36,6 +36,13 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ViewHeader } from '@/components/ui/view-header';
 import { EmptyState } from '@/components/ui/empty-state';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { DialogSelection } from './PostDialog';
@@ -299,19 +306,20 @@ export function GridPlanner({
     <>
     <div ref={toque.containerRef} className="grid grid-cols-3 gap-0.5" aria-busy={buscandoFeed}>
       {mostraProxima && (
-        <button
-          type="button"
-          disabled={adding}
-          onClick={() => fileRef.current?.click()}
-          className="grid aspect-[3/4] place-items-center border-2 border-dashed border-brand bg-primary/25 transition-colors hover:bg-primary/50"
-        >
-          <span className="text-center text-sm font-semibold leading-tight">
-            {adding ? <Loader2 className="mx-auto mb-1 size-6 animate-spin" /> : <Plus className="mx-auto mb-1 size-6" />}
-            próxima
-            <br />
-            peça
-          </span>
-        </button>
+        <MenuDaPeca onCriar={criar} onFoto={() => fileRef.current?.click()}>
+          <button
+            type="button"
+            disabled={adding}
+            className="grid aspect-[3/4] place-items-center border-2 border-dashed border-brand bg-primary/25 outline-none transition-colors hover:bg-primary/50 focus-visible:bg-primary/50 data-[state=open]:bg-primary/50"
+          >
+            <span className="text-center text-sm font-semibold leading-tight">
+              {adding ? <Loader2 className="mx-auto mb-1 size-6 animate-spin" /> : <Plus className="mx-auto mb-1 size-6" />}
+              próxima
+              <br />
+              peça
+            </span>
+          </button>
+        </MenuDaPeca>
       )}
       {tiles.map((tile) => {
         if (tile.kind === 'preview') {
@@ -423,15 +431,26 @@ export function GridPlanner({
           <div key={`buscando-${i}`} aria-hidden className="aspect-[3/4] animate-pulse bg-muted" />
         ))}
 
-      {/* Fica sempre no fim: ponto de entrada visível mesmo com a grade vazia. */}
-      <button
-        type="button"
-        disabled={adding}
-        onClick={() => fileRef.current?.click()}
-        className="grid aspect-[3/4] place-items-center border-2 border-dashed border-border bg-muted/40 text-muted-foreground transition-colors hover:border-brand hover:text-foreground disabled:opacity-50"
-      >
-        {adding ? <Loader2 className="size-5 animate-spin" /> : <ImagePlus className="size-5" />}
-      </button>
+      {/* Fica sempre no fim: ponto de entrada visível mesmo com a grade vazia. Com perfil, cria (o mesmo
+          menu da próxima peça); sem ele não há conta pra postar, e o que dá pra pôr aqui é a foto. */}
+      {igAccount ? (
+        <MenuDaPeca onCriar={criar} onFoto={() => fileRef.current?.click()}>
+          <button type="button" disabled={adding} aria-label="Criar uma peça" title="Criar uma peça" className={QUADRADO_DO_FIM}>
+            {adding ? <Loader2 className="size-5 animate-spin" /> : <Plus className="size-5" />}
+          </button>
+        </MenuDaPeca>
+      ) : (
+        <button
+          type="button"
+          disabled={adding}
+          aria-label="Pôr foto ou vídeo na grade"
+          title="Pôr foto ou vídeo na grade"
+          onClick={() => fileRef.current?.click()}
+          className={QUADRADO_DO_FIM}
+        >
+          {adding ? <Loader2 className="size-5 animate-spin" /> : <ImagePlus className="size-5" />}
+        </button>
+      )}
       {/* Sem perfil, um quadrado sozinho no canto não parece uma grade. Os lugares vazios desenham as
           três fileiras que a pessoa vai preencher. */}
       {!igAccount &&
@@ -740,6 +759,47 @@ function CapaDoPost({ target, feedThumb, buscando }: { target: Target; feedThumb
     <div className="grid size-full place-items-center text-muted-foreground">
       {target.media.length ? <ImageIcon className="size-5" /> : <PenLine className="size-5" />}
     </div>
+  );
+}
+
+const QUADRADO_DO_FIM =
+  'grid aspect-[3/4] place-items-center border-2 border-dashed border-border bg-muted/40 text-muted-foreground transition-colors hover:border-brand hover:text-foreground disabled:opacity-50';
+
+/**
+ * O que um lugar vago da grade oferece: criar o Reel ou o Post que vai ocupar aquele lugar (abre o
+ * compositor com a conta e o formato), ou só pôr uma foto pra ver como o perfil fica.
+ *
+ * Já foi só a foto, e quem tocava em "próxima peça" esperando criar recebia uma imagem parada na grade.
+ * Sem Story na lista: ele não ocupa lugar no perfil. Ele está no "+" da foto do perfil e no Criar.
+ */
+function MenuDaPeca({
+  onCriar,
+  onFoto,
+  children,
+}: {
+  onCriar: (format: FormatoCriar) => void;
+  onFoto: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-60">
+        <DropdownMenuItem className="py-2" onSelect={() => onCriar('reel')}>
+          <Clapperboard className="size-4" />
+          Criar Reel
+        </DropdownMenuItem>
+        <DropdownMenuItem className="py-2" onSelect={() => onCriar('post')}>
+          <Grid3x3 className="size-4" />
+          Criar Post
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="py-2 text-muted-foreground" onSelect={onFoto}>
+          <ImagePlus className="size-4" />
+          Só ver uma foto na grade
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
