@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { TriangleAlert, Unlink } from 'lucide-react';
 import { toast } from 'sonner';
 import { useScheduler } from '@/store';
@@ -10,7 +10,12 @@ import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ViewHeader } from '@/components/ui/view-header';
 import { PlatformAvatar } from './PlatformAvatar';
+import { AntesDeConectarDialog } from './AntesDeConectarDialog';
+import { getRedesDisponiveis } from '@/lib/api';
 import { conectarRede } from '@/lib/conectar';
+import { noApp } from '@/lib/nativo';
+import { REDE_DE_CONEXAO } from '@/lib/permissoes';
+import type { RedeDeConexao } from '@/lib/permissoes';
 
 const STATUS_PILL: Record<Account['status'], { label: string; cls: string }> = {
   active: { label: 'Conectada', cls: 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-300' },
@@ -26,10 +31,6 @@ const GRADE = 'grid auto-rows-fr gap-4 sm:grid-cols-2 xl:grid-cols-3';
 
 // Instagram e Facebook são autenticados juntos pelo mesmo consentimento da Meta.
 const PAR_DA_META: Partial<Record<Platform, Platform>> = { instagram: 'facebook', facebook: 'instagram' };
-
-function conectar(platform: Platform): void {
-  conectarRede(PAR_DA_META[platform] ? 'meta' : platform);
-}
 
 function CartaoLinha({
   platform,
@@ -61,6 +62,32 @@ function CartaoLinha({
 export function ConnectionsView({ onBack }: { onBack: () => void }) {
   const { accounts, reload, loading, erro } = useScheduler();
   const [busy, setBusy] = useState<string | null>(null);
+  // A rede fica guardada depois de fechar, senão o texto sumiria no meio da saída do diálogo.
+  const [antes, setAntes] = useState<{ rede: RedeDeConexao; open: boolean }>({ rede: 'meta', open: false });
+  const quemAbriu = useRef<HTMLButtonElement | null>(null);
+
+  // Rede sem credencial no servidor só levava a um erro técnico. `null` = não deu pra saber: oferece todas.
+  const [redes, setRedes] = useState<string[] | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    void getRedesDisponiveis().then((r) => vivo && setRedes(r));
+    return () => {
+      vivo = false;
+    };
+  }, []);
+
+  function conectar(platform: Platform, botao: HTMLButtonElement) {
+    const rede = REDE_DE_CONEXAO[platform];
+    // No app de iPhone o consentimento é no Safari, que abre esta mesma tela: a explicação é lida lá,
+    // e não duas vezes.
+    if (noApp) {
+      conectarRede(rede);
+      return;
+    }
+    quemAbriu.current = botao;
+    setAntes({ rede, open: true });
+  }
+
   const contas = PLATFORMS.flatMap((p) => accounts.filter((a) => a.platform === p));
   const temMeta = accounts.some((a) => PAR_DA_META[a.platform] && a.status !== 'disabled');
 
@@ -88,7 +115,7 @@ export function ConnectionsView({ onBack }: { onBack: () => void }) {
 
   return (
     <Card className="h-full">
-      <ViewHeader title="Conexões" description="Conecte as contas onde você vai publicar." onBack={onBack} />
+      <ViewHeader title="Conexões" description="Onde você vai publicar. Antes de sair daqui, mostramos o que cada rede pede." onBack={onBack} />
 
       <CardContent className="min-h-0 flex-1 overflow-auto">
         <div className="space-y-6 pb-2">
@@ -147,34 +174,28 @@ export function ConnectionsView({ onBack }: { onBack: () => void }) {
 
           <section>
             {contas.length > 0 && <h3 className={TITULO}>Conectar</h3>}
-            {/* Fora dos cards: dentro, o texto deixava um deles mais alto que os vizinhos e se repetia
-                nos dois. Só com conta já conectada, que é quando existe algo a perder (a seleção do
-                Facebook substitui a anterior em vez de somar, ver AcessoPerdidoDialog). */}
-            {temMeta && (
-              <p className="mb-3 text-xs text-muted-foreground">
-                Vai conectar outro Instagram ou Facebook? Na tela do Facebook,{' '}
-                <b>marque também os que já estão aqui</b>: o que ficar desmarcado perde o acesso.
-              </p>
-            )}
             <div className={GRADE}>
               {PLATFORMS.map((p) => {
                 const par = PAR_DA_META[p];
                 const jaTem = contas.some((a) => a.platform === p);
+                const indisponivel = !!redes && !redes.includes(REDE_DE_CONEXAO[p]);
                 return (
                   <CartaoLinha
                     key={p}
                     platform={p}
                     nome={PLATFORM_LABELS[p]}
-                    apoio={par && `Junto com o ${PLATFORM_LABELS[par]}.`}
+                    apoio={indisponivel ? 'Ainda não dá para conectar.' : par && `Junto com o ${PLATFORM_LABELS[par]}.`}
                   >
-                    <Button
-                      variant={jaTem ? 'outline' : 'default'}
-                      className="shrink-0"
-                      aria-label={`${jaTem ? 'Conectar outra conta do' : 'Conectar'} ${PLATFORM_LABELS[p]}`}
-                      onClick={() => conectar(p)}
-                    >
-                      {jaTem ? 'Conectar outra' : 'Conectar'}
-                    </Button>
+                    {!indisponivel && (
+                      <Button
+                        variant={jaTem ? 'outline' : 'default'}
+                        className="shrink-0"
+                        aria-label={`${jaTem ? 'Conectar outra conta do' : 'Conectar'} ${PLATFORM_LABELS[p]}`}
+                        onClick={(e) => conectar(p, e.currentTarget)}
+                      >
+                        {jaTem ? 'Conectar outra' : 'Conectar'}
+                      </Button>
+                    )}
                   </CartaoLinha>
                 );
               })}
@@ -182,6 +203,14 @@ export function ConnectionsView({ onBack }: { onBack: () => void }) {
           </section>
         </div>
       </CardContent>
+
+      <AntesDeConectarDialog
+        rede={antes.rede}
+        open={antes.open}
+        temContaDaMeta={temMeta}
+        onClose={() => setAntes((a) => ({ ...a, open: false }))}
+        onFechou={() => quemAbriu.current?.focus()}
+      />
     </Card>
   );
 }

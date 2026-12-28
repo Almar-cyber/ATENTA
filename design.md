@@ -292,7 +292,7 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | Método | Rota | Papel |
 | --- | --- | --- |
 | GET | `/api/accounts` | contas conectadas (nunca devolve token) |
-| GET | `/api/summary` | o Painel: destinos por status, o que travou, os 5 próximos a sair, os Reels de teste esperando decisão e os Stories do "eu posto no app" cuja hora chegou (`stories_para_postar`, e o mais cedo em `story_a_postar`). Existe no servidor porque `/api/posts` é filtrada e paginada — um painel não pode mudar de número por causa de um filtro ligado noutra tela, nem contar "publicados" até o teto da página |
+| GET | `/api/summary` | o Painel: destinos por status, o que travou, os 5 próximos a sair, os Reels de teste esperando decisão e os Stories do "eu posto no app" cuja hora chegou (`stories_para_postar`, e o mais cedo em `story_a_postar`), e `ja_agendou` (algum post já foi pra fila por aqui, importado não conta), que encerra os primeiros passos. Existe no servidor porque `/api/posts` é filtrada e paginada — um painel não pode mudar de número por causa de um filtro ligado noutra tela, nem contar "publicados" até o teto da página |
 | GET | `/api/state` | contas + agenda + pilares + resumo numa resposta só — é o que o poll do dashboard chama. Composição dos quatro handlers acima, não uma quinta query: requisição é o recurso contado do plano grátis do Workers, e o poll era quem mais gastava (4 por ciclo) |
 | GET | `/api/connect/:rede` | 302 pro consentimento, com nonce CSRF em cookie |
 | GET | `/api/posts` | agenda, com filtro de status/plataforma |
@@ -304,14 +304,14 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | POST | `/api/post-targets/:id/postei` | "Já postei": o Story do "eu posto no app" vira `published`. Recusa (409) destino comum — o poller também o publicaria, e sairia duas vezes |
 | DELETE | `/api/post-targets/:id` | apaga o destino, e o post junto se era o último |
 | POST | `/api/media` | upload direto (≤60MB) |
-| GET | `/api/app` | o que o app de iPhone precisa saber do servidor: hoje só o `meta_app_id` (o `META_APP_ID` do Worker, `null` sem ele), que vai no "Abrir no Instagram". Não é segredo — está na URL de todo consentimento da Meta —, mas mora num secret, e é por aqui que ele sai em vez de ser copiado pra dentro do app |
+| GET | `/api/app` | o que o app de iPhone precisa saber do servidor: o `meta_app_id` (o `META_APP_ID` do Worker, `null` sem ele), que vai no "Abrir no Instagram". Não é segredo — está na URL de todo consentimento da Meta —, mas mora num secret, e é por aqui que ele sai em vez de ser copiado pra dentro do app. Traz também `redes`, as que têm credencial neste Worker (`meta` cobre Instagram e Facebook): sem ela o Conectar só leva a um erro, então Conexões não oferece o botão |
 | POST | `/api/profile/excluir` | exclui a conta de quem está logado, com tudo o que é dela, no D1 e no R2 (`src/lib/excluirConta.ts`). Pede `senha` no corpo mesmo com sessão aberta — senha errada ou ausente é 400 e nada sai. Mesmo freio por IP do login (`LOGIN_LIMITE`). Derruba o cookie de sessão na resposta. Exigido pela App Store e pelo Google Play |
 | PUT/DELETE | `/api/profile/avatar` | avatar do usuário: guarda as ESCOLHAS (~140 bytes de JSON), não uma imagem. O desenho é montado no navegador pelo Open Peeps (CC0), então não há upload, cota nem purge. Toda variante passa por allowlist (`src/lib/avatar.ts`) porque o valor volta pra dentro de um `<svg>`. Nulo = usa o padrão derivado do id, ninguém fica sem rosto |
 | POST/PUT | `/api/media/multipart/*` | upload em partes — acima de 60MB estoura o limite de corpo (100MB) e de memória (128MB) do Worker |
 | GET | `/api/media/:id/bytes` | os bytes pela nossa origem, pro recorte no navegador não sujar o canvas |
 | GET | `/api/feed/:accountId` | feed real da conta, ao vivo (Instagram e YouTube). No Instagram vem junto o `profile` (foto, nome, bio, posts/seguidores/seguindo) pro cabeçalho do Planejar, buscado em paralelo e que **nunca derruba o feed**: `null` quando a Meta recusa. No Instagram entram também as **colabs** que outro perfil publicou e esta conta aceitou (`/collaborative_media`): estão na grade do app, mas `/media` só devolve o que a própria conta publicou. A busca delas também não derruba o feed, e o resultado (quantas, ou o código da recusa) fica em `accounts.extra.colabs`. Cada item traz `is_reel` (do `media_product_type`, que é o que decide a aba Reels) e `is_carousel` |
 | GET | `/api/accounts/:id/commenters` | "quem comenta com você" — agregado de `post_comments` (não busca ao vivo; comentário não expira como URL de mídia) |
-| GET/POST/PATCH/DELETE | `/api/grid-previews` | ideias: texto e/ou imagem, sem data. Recusa as duas vazias |
+| GET/POST/PATCH/DELETE | `/api/grid-previews` | ideias: texto e/ou imagem, sem data. Recusa as duas vazias, e arquivo de outro dono (404). Não exige conta conectada |
 | GET/POST/PATCH/DELETE | `/api/tags` | pilares de conteúdo. Nome repetido devolve o existente; apagar o pilar não apaga as peças |
 | POST | `/api/legenda` | três sugestões de legenda pelo Workers AI, no tom dos posts do próprio dono que mais engajaram naquele pilar. Teto de 20 por dono por dia (`ai_usage`), devolvido quando o modelo falha |
 
@@ -346,5 +346,7 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | App de iPhone: configuração, lado nativo, compilação | `web/capacitor.config.ts`, `web/ios/App/App/AtentaNativo.swift`, `.github/workflows/ios.yml` |
 | O que o site faz diferente dentro do app | `web/src/lib/nativo.ts`, `web/src/lib/conectar.ts`, `web/src/lib/avisosStory.ts` (quais avisos, com teste), `web/src/lib/avisosNoAparelho.ts` |
 | Espelho das regras no cliente | `web/src/lib/platforms.ts` |
+| O que cada rede pede pra conectar, em palavras (testado contra os escopos) | `web/src/lib/permissoes.ts` |
+| Primeiros passos do Painel | `web/src/lib/primeirosPassos.ts` |
 | Matemática de reordenação da grade | `web/src/lib/gridOrder.ts` |
 | Design system visual | [`web/design.md`](web/design.md) |

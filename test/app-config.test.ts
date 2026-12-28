@@ -46,11 +46,23 @@ describe('GET /api/app', () => {
   it('devolve o ID do app da Meta que está no Worker', async () => {
     const res = await call(new Request(`${ORIGIN}/api/app`, { headers: { Cookie: cookie } }), { META_APP_ID: '1234567890' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ meta_app_id: '1234567890' });
+    expect(await res.json()).toMatchObject({ meta_app_id: '1234567890' });
   });
 
   it('sem o secret gravado, diz que não há (e o app esconde o botão)', async () => {
     const res = await call(new Request(`${ORIGIN}/api/app`, { headers: { Cookie: cookie } }), { META_APP_ID: '' });
-    expect(await res.json()).toEqual({ meta_app_id: null });
+    expect(await res.json()).toMatchObject({ meta_app_id: null });
+  });
+
+  it('lista só as redes que têm credencial, que são as que Conexões oferece', async () => {
+    const res = await call(new Request(`${ORIGIN}/api/app`, { headers: { Cookie: cookie } }), {
+      META_APP_ID: '123',
+      YOUTUBE_CLIENT_ID: 'yt',
+      LINKEDIN_CLIENT_ID: '',
+      TIKTOK_CLIENT_KEY: undefined,
+      PINTEREST_CLIENT_ID: undefined,
+    } as Partial<Env>);
+    const { redes } = (await res.json()) as { redes: string[] };
+    expect(redes.sort()).toEqual(['meta', 'youtube']);
   });
 });

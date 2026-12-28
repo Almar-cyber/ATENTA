@@ -518,6 +518,8 @@ function Dashboard({
         setScreen('scheduler');
       } else if (destino.tipo === 'conexoes') {
         setScreen('connections');
+      } else if (destino.tipo === 'planejar') {
+        setScreen('planner');
       } else if (destino.tipo === 'post') {
         // Abre o post direto — é o destino do Reel de teste, onde estão os números e o link pro
         // Instagram. `abrirPost` já cai na Agenda limpa quando o post não está no que o store
@@ -554,7 +556,7 @@ function Dashboard({
           próprio app do Instagram. Do `sm` pra cima ele volta a ser um card com moldura. */}
       <main className={`min-h-0 flex-1 px-3 pb-3 pt-2 sm:px-6 sm:pb-6 ${screen === 'planner' ? 'max-sm:px-0 max-sm:pb-0' : ''}`}>
         {screen === 'home' ? (
-          <HomeView onIr={irPara} onAbrirPost={abrirPost} />
+          <HomeView onIr={irPara} onAbrirPost={abrirPost} onNovoPost={openComposer} />
         ) : screen === 'connections' ? (
           <ConnectionsView onBack={() => setScreen('scheduler')} />
         ) : screen === 'settings' ? (
@@ -603,7 +605,7 @@ function Dashboard({
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.15 }}
             >
-              {view === 'list' && <ListView posts={visible} onOpen={setSelection} />}
+              {view === 'list' && <ListView posts={visible} onOpen={setSelection} onNovoPost={openComposer} />}
               {view === 'week' && <WeekView posts={visible} onOpen={setSelection} />}
               {view === 'calendar' && <CalendarView posts={visible} onOpen={setSelection} />}
             </motion.div>

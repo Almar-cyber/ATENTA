@@ -7,7 +7,7 @@ import { erroDaMeta } from './lib/metaAcesso.js';
 import { nowIso, rowToAccount, rowToMediaAsset } from './lib/db.js';
 import { getAccountTokens } from './lib/tokens.js';
 import { fetchWithRetry } from './lib/http.js';
-import { buildAuthUrl, isOAuthPlatform, OAUTH_CLIENT_ID_ENV } from './lib/oauth-urls.js';
+import { buildAuthUrl, isOAuthPlatform, OAUTH_CLIENT_ID_ENV, OAUTH_PLATFORMS } from './lib/oauth-urls.js';
 import { encodeState, setStateCookie } from './lib/oauth-state.js';
 import { signupIsOpen } from './lib/env.js';
 import { AtendenteIndisponivel, MAX_PERGUNTA, responder } from './lib/atendente.js';
@@ -201,7 +201,15 @@ export async function handleApiRequest(request: Request, url: URL, env: Env, own
   // junto no "Abrir no Instagram": desde 2023 o Instagram recusa o Story sem ele. Não é segredo (está
   // na URL de todo consentimento da Meta), mas mora num secret do Worker, e é por aqui que ele sai,
   // em vez de ser copiado pra dentro do app.
-  if (pathname === '/api/app' && method === 'GET') return jsonResponse({ meta_app_id: env.META_APP_ID || null });
+  //
+  // `redes` são as que têm credencial neste Worker. Sem ela, o Conectar só leva a um erro (é o caso do
+  // Pinterest hoje), então a tela de Conexões diz que ainda não dá em vez de oferecer o botão.
+  if (pathname === '/api/app' && method === 'GET') {
+    return jsonResponse({
+      meta_app_id: env.META_APP_ID || null,
+      redes: OAUTH_PLATFORMS.filter((r) => !!env[OAUTH_CLIENT_ID_ENV[r] as keyof Env]),
+    });
+  }
   // Upload em partes: o navegador fatia o arquivo, então nem o limite de corpo da requisição
   // (100MB no plano free) nem a memória do Worker (128MB) são atingidos por vídeos grandes.
   if (pathname === '/api/media/multipart/start' && method === 'POST') return multipartStart(request, owner, env);
@@ -1903,6 +1911,7 @@ interface ResumoContagemRow {
   vencidos: number;
   atrasados: number;
   retentando: number;
+  agendados_aqui: number;
 }
 
 interface ProximoRow {
@@ -1990,7 +1999,11 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
               -- esgotassem e virasse "failed", o que leva horas.
               -- (Sem crase em comentário aqui: a query é um template literal, e uma crase solta
               -- fecha a string no meio.)
-              sum(case when pt.status = 'queued' and pt.attempt_count > 0 then 1 else 0 end) as retentando
+              sum(case when pt.status = 'queued' and pt.attempt_count > 0 then 1 else 0 end) as retentando,
+              -- Post que a pessoa mandou pra fila por AQUI, em qualquer estado dali em diante. O
+              -- importado não conta: ele entrou sozinho, pela varredura do feed ou pelo histórico.
+              sum(case when pt.status not in ('draft', 'canceled')
+                        and json_extract(pt.options, '$.imported') is not 1 then 1 else 0 end) as agendados_aqui
          from post_targets pt
          join scheduled_posts sp on sp.id = pt.scheduled_post_id
         where sp.owner_id = ?
@@ -2058,11 +2071,13 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
   let vencidos = 0;
   let atrasados = 0;
   let retentando = 0;
+  let agendadosAqui = 0;
   for (const linha of contagens.results ?? []) {
     porStatus[linha.status] = linha.total;
     vencidos += linha.vencidos ?? 0;
     atrasados += linha.atrasados ?? 0;
     retentando += linha.retentando ?? 0;
+    agendadosAqui += linha.agendados_aqui ?? 0;
   }
 
   const linhasProximos = proximos.results ?? [];
@@ -2076,6 +2091,8 @@ async function getSummary(owner: string, env: Env): Promise<Response> {
 
   return jsonResponse({
     por_status: porStatus,
+    // Encerra os primeiros passos do Painel (web/src/lib/primeirosPassos.ts).
+    ja_agendou: agendadosAqui > 0,
     atencao: {
       rascunhos_vencidos: vencidos,
       atrasados,
@@ -2241,7 +2258,11 @@ async function createGridPreview(request: Request, owner: string, env: Env): Pro
   }
 
   if (mediaAssetId) {
-    const asset = await env.DB.prepare(`select id from media_assets where id = ?`).bind(mediaAssetId).first<{ id: string }>();
+    // Com o dono, como no post (§6.4 do funcionalidades.md): sem ele, o id do arquivo de outra pessoa
+    // entrava na ideia, e a resposta devolvia o endereço público dele.
+    const asset = await env.DB.prepare(`select id from media_assets where id = ? and owner_id = ?`)
+      .bind(mediaAssetId, owner)
+      .first<{ id: string }>();
     if (!asset) return jsonResponse({ error: 'mídia não encontrada' }, 404);
   }
 
@@ -2288,7 +2309,11 @@ async function updateGridPreview(id: string, request: Request, owner: string, en
     return jsonResponse({ error: 'a ideia precisa de um texto ou de uma imagem' }, 400);
   }
   if (mexeMidia && mediaAssetId && mediaAssetId !== atual.media_asset_id) {
-    const asset = await env.DB.prepare(`select id from media_assets where id = ?`).bind(mediaAssetId).first<{ id: string }>();
+    // Com o dono, como no post (§6.4 do funcionalidades.md): sem ele, o id do arquivo de outra pessoa
+    // entrava na ideia, e a resposta devolvia o endereço público dele.
+    const asset = await env.DB.prepare(`select id from media_assets where id = ? and owner_id = ?`)
+      .bind(mediaAssetId, owner)
+      .first<{ id: string }>();
     if (!asset) return jsonResponse({ error: 'mídia não encontrada' }, 404);
   }
 

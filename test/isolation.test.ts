@@ -345,5 +345,39 @@ describe('isolação entre donos', () => {
       ).first<{ n: number }>();
       expect(vinculo?.n ?? 0).toBe(0);
     });
+
+    it('ideia com arquivo de outro dono é recusada, ao criar e ao anexar depois', async () => {
+      await env.DB.prepare(`update media_assets set public_url = 'https://cdn.test/bob.jpg' where id = 'md-bob'`).run();
+      const json = { 'Content-Type': 'application/json' };
+
+      const nova = await call(
+        asUser(alice, '/api/grid-previews', {
+          method: 'POST',
+          headers: json,
+          body: JSON.stringify({ platform: 'instagram', media_asset_id: 'md-bob' }),
+        })
+      );
+      expect(nova.status).toBe(404);
+
+      const minha = await call(
+        asUser(alice, '/api/grid-previews', {
+          method: 'POST',
+          headers: json,
+          body: JSON.stringify({ platform: 'instagram', note: 'minha ideia' }),
+        })
+      );
+      expect(minha.status).toBe(201);
+      const { id } = (await minha.json()) as { id: string };
+      const anexo = await call(
+        asUser(alice, `/api/grid-previews/${id}`, {
+          method: 'PATCH',
+          headers: json,
+          body: JSON.stringify({ media_asset_id: 'md-bob' }),
+        })
+      );
+      expect(anexo.status).toBe(404);
+      // O que vazava era o endereço público do arquivo, na resposta.
+      expect(await anexo.text()).not.toContain('bob.jpg');
+    });
   });
 });

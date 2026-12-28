@@ -7,7 +7,7 @@ import { fmtDayHeader, dayKey } from '@/lib/format';
 import { quandoDoPost } from '@/lib/quando';
 import { cancelTarget, reactivateTarget } from '@/lib/api';
 import { Plus } from 'lucide-react';
-import { requestPrefill, requestPrefillDate } from '@/lib/composer-bus';
+import { requestConnections, requestPrefill } from '@/lib/composer-bus';
 import { useScheduler } from '@/store';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -22,7 +22,15 @@ import type { DialogSelection } from './PostDialog';
 // que não se sabe se publicou: a pessoa confere na rede e decide reativar ou excluir.
 const REVIVABLE = new Set<Target['status']>(['canceled', 'failed', 'ambiguous']);
 
-export function ListView({ posts, onOpen }: { posts: Post[]; onOpen: (s: DialogSelection) => void }) {
+export function ListView({
+  posts,
+  onOpen,
+  onNovoPost,
+}: {
+  posts: Post[];
+  onOpen: (s: DialogSelection) => void;
+  onNovoPost: () => void;
+}) {
   const { accounts, reload } = useScheduler();
   const { mandar, seletor } = useMandarPraFila();
   const { excluir, confirmacao } = useExcluirPost();
@@ -63,21 +71,27 @@ export function ListView({ posts, onOpen }: { posts: Post[]; onOpen: (s: DialogS
     // destino possível e a pessoa descobre o problema no fim, não no começo.
     if (accounts.length === 0) {
       return (
-        <EmptyState art="conectar" title="Comece conectando uma rede">
+        <EmptyState
+          art="conectar"
+          title="Comece conectando uma rede"
+          action={
+            <Button size="lg" onClick={() => requestConnections()}>
+              Escolher a rede
+            </Button>
+          }
+        >
           Depois de conectar, você monta o post aqui e ele sai sozinho no horário marcado.
         </EmptyState>
       );
     }
-    // O botão reaproveita o mesmo caminho do clique num dia vazio do calendário: pedir uma data
-    // abre o compositor. Um vazio que não oferece o próximo passo resolve metade do problema.
-    const daqui = new Date(Date.now() + 60 * 60 * 1000);
-    const local = new Date(daqui.getTime() - daqui.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    // O compositor abre SEM data. Sugeria "daqui a uma hora", e quem salvasse como rascunho sem olhar
+    // levava uma data que nunca escolheu.
     return (
       <EmptyState
         art="agendando"
         title="Nada agendado ainda"
         action={
-          <Button size="lg" onClick={() => requestPrefillDate(local)}>
+          <Button size="lg" onClick={onNovoPost}>
             <Plus className="size-4" />
             Criar o primeiro post
           </Button>

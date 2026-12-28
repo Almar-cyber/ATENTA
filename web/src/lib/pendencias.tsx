@@ -14,6 +14,7 @@ export type PainelDestino =
   | { tipo: 'agenda'; status: string }
   | { tipo: 'conexoes' }
   | { tipo: 'insights' }
+  | { tipo: 'planejar' }
   // Abre UM post direto, em vez de uma tela filtrada. Existe pro Reel de teste: filtrar a Agenda
   // por "published" devolveria tudo que já saiu, e o teste sumiria no meio.
   | { tipo: 'post'; post_id: string; target_id: string };

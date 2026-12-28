@@ -60,11 +60,14 @@ promessa de "falhar na criação, não na publicação".
 | Aba Reels no perfil do Planejar, e a foto do perfil como porta do criar (Reel/Post/Story) | `GridPlanner.tsx`, `buildReelTiles` em `gridTiles.ts`, `InstagramProfileHeader.tsx`, `requestCompose` | ⚠️ desde 11/12/2026. Quem entra na aba coberto por teste (`test/gridTiles.test.ts`), e a leitura do `media_product_type` também (`test/feed-profile.test.ts`, com a Meta falsa devolvendo só os campos pedidos). Menu e compositor pré-preenchido conferidos no navegador com a API simulada. A Meta real aceita o campo (a varredura do feed o pede e funcionou em produção), mas **o valor dele nunca foi conferido contra um Reel de verdade** |
 | Anel de Stories na foto do perfil do Planejar, que abre os Stories em sequência | `storyRing.ts`, `StoryViewer.tsx`, `InstagramProfileHeader.tsx` | ⚠️ desde 18/12/2026. Quem entra no anel e em que ordem coberto por teste (`test/storyRing.test.ts`: janela de 24h pros dois lados, cancelado fora, publicado pela hora em que saiu, falha prevalecendo no estado, rótulo pra leitor de tela). Conferido no navegador com a API simulada, em tamanho de iPhone e de computador: arcos por estado, o visor crescendo da foto, avançar, Detalhes abrindo o post, Esc devolvendo o foco à foto, e sem Story a foto abrindo o menu de criar como antes. O anel só conhece o que passou pelo ATENTA — Story postado direto no app não aparece, porque a varredura do feed lê `/media`, que não devolve Story |
 | Ideias (post sem data), com pilar e arte opcional | `IdeaSidebar.tsx`, migrações 0003 e 0013 | ✅ |
+| **Planejar sem Instagram conectado** — a grade com as próprias fotos, arrastável, e as Ideias | `PerfilSemConta.tsx`, `GridPlanner.tsx` | ✅ desde 28/12/2026. Antes a tela inteira virava "Nenhum Instagram conectado" e levava junto a lista de Ideias, que não depende de conta. Conferido no navegador com a API simulada, em tamanho de iPhone e de computador: criar ideia, pôr três artes, arrastar, e Agendar abrindo o editor, que pede a rede. **O post continua exigindo uma conta** (`post_targets.account_id`), rascunho incluído: sem conta, o que se guarda é a ideia |
 | Pilares de conteúdo | `TagPicker.tsx`, migração 0014 | ✅ |
 | Agenda em lista, semana e mês | `ListView` / `WeekView` / `CalendarView` | ✅ |
 | **Rascunho sem data** — salvar sem escolher quando, e "p/ fila" perguntando a hora | migração 0023, `src/lib/dataDoPost.ts`, `PraFila.tsx`, `SchedulePicker.tsx` | ✅ com teste (`test/sem-data.test.ts`, `test/quando.test.ts`), desde 28/12/2026. Conferido no navegador com a API simulada, em tamanho de iPhone e de computador. Rascunho sem data não aparece no calendário nem no Planejar. Os salvos antes ficaram com a data que tinham: não há como separar as inventadas das escolhidas |
 | **Confirmação ao excluir um post**, dizendo que o publicado continua na rede | `ExcluirPostDialog.tsx`, `web/src/lib/excluirPost.ts` | ✅ com teste, desde 28/12/2026. O excluído do Instagram também parou de voltar pela varredura do feed (`test/excluir-post.test.ts`) |
 | Painel com pendências e "sai a seguir" | `HomeView.tsx`, `lib/pendencias.tsx` | ✅ |
+| **Primeiros passos no Painel** — criar a conta, conectar uma rede, agendar o primeiro post | `web/src/lib/primeirosPassos.ts`, `PrimeirosPassos.tsx`, `ja_agendou` em `GET /api/summary` | ✅ com teste (`test/primeirosPassos.test.ts`, `test/summary.test.ts`), desde 28/12/2026. Some sozinho quando não falta nada, e enquanto falta o Painel não diz "Tudo em dia". Quem já agendou alguma vez nunca vê. Post importado não conta como agendado: ele entra sozinho |
+| **O que cada rede pede, antes de sair pra ela** | `AntesDeConectarDialog.tsx`, `web/src/lib/permissoes.ts` | ✅ com teste, desde 28/12/2026: `test/permissoes.test.ts` compara as explicações com os escopos que `oauth-urls.ts` manda, então permissão nova sem explicação não passa. Instagram vem primeiro em Conexões. No app de iPhone o texto aparece no Safari, que é onde o consentimento acontece |
 | Sino de notificações | `NotificationsBell.tsx` | ✅ |
 | **Recorte por rede** | `PostComposer.tsx` | ❌ **defeito conhecido**, ver §6 |
 
@@ -139,7 +142,7 @@ enviada à Meta diz que a Cloudflare é a única operadora. Custo: ~28 Neurons p
 
 | Lacuna | O que fazer |
 | --- | --- |
-| **Pinterest não conecta** | `PINTEREST_CLIENT_ID` e `PINTEREST_CLIENT_SECRET` **não estão gravados em produção**. Clicar em Conectar redireciona pra `/app?connect_error=pinterest&reason=missing_PINTEREST_CLIENT_ID`. É a única das cinco redes OAuth sem credencial |
+| **Pinterest não conecta** | `PINTEREST_CLIENT_ID` e `PINTEREST_CLIENT_SECRET` **não estão gravados em produção**. Desde 28/12/2026 a tela de Conexões não oferece mais o botão: o card diz "Ainda não dá para conectar" (`redes` em `GET /api/app`), e o botão volta sozinho quando os dois segredos forem gravados. Antes, clicar levava a um erro técnico. É a única das cinco redes OAuth sem credencial |
 | ~~**Revisor não consegue entrar**~~ | ✅ resolvido em 13/08/2026: `SIGNUP_MODE=open` no `wrangler.toml`, e qualquer um cria conta pelo fluxo normal (testado de ponta a ponta em produção). A conta `revisor.meta@omangue.co` continua existindo, mas deixou de ser o único caminho — ela está vazia, e o revisor precisa percorrer do cadastro à publicação. **Fechar de novo depois das aprovações**: apague a linha e publique |
 | Alerta de falha não sai | `ALERT_WEBHOOK_URL` não está gravado; o código existe (`src/lib/notify.ts`) e hoje só registra em log |
 | Dashboard sem senha | `DASHBOARD_PASSWORD` não está gravado — decisão deliberada, já que a autenticação por sessão substituiu o gate |
@@ -157,7 +160,7 @@ enviada à Meta diz que a Cloudflare é a única operadora. Custo: ~28 Neurons p
 ### 6.4 Auditoria de segurança (06/08/2026)
 
 Quatro lacunas encontradas e **corrigidas**, todas com teste de regressão em
-`test/isolation.test.ts`:
+`test/isolation.test.ts` (a última linha é de 28/12/2026, achada depois):
 
 | Lacuna | O que permitia |
 | --- | --- |
@@ -165,6 +168,7 @@ Quatro lacunas encontradas e **corrigidas**, todas com teste de regressão em
 | `/api/media/:id/bytes` sem filtro por dono | ler o arquivo de qualquer dono sabendo o uuid |
 | multipart `part`/`complete` sem dono | escrever num upload alheio (migração 0019 criou `media_uploads`) |
 | Sem freio de força bruta no login | o rate limit do better-auth é inerte no Worker: exige `NODE_ENV=production` e guarda contador em memória de isolate. Confirmado em produção: 8 senhas erradas, nenhum 429 |
+| ideia com `media_asset_id` sem filtro por dono (`/api/grid-previews`) | anexar à própria ideia o arquivo de outro dono sabendo o uuid, e receber na resposta o endereço público dele |
 
 Também entraram os cabeçalhos que não existiam: CSP (por hash dos blocos embutidos, ver
 `src/lib/csp.ts`), `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` e HSTS.
@@ -216,8 +220,8 @@ Em ordem de risco, não de esforço:
    "Mais escolhido" e "Testar 7 dias grátis", e o Pro mostra o preço dizendo que a assinatura ainda não
    abriu. Falta decidir a regra do gratuito e escrevê-la igual nos dois lugares: a landing diz "1 conta
    conectada", e o app deixa conectar outras contas da mesma rede, porque reconectar não conta.
-2. **Pinterest sem credencial.** A rede aparece em Conexões e o botão leva a um erro. É uma promessa
-   visível quebrando na primeira tentativa.
+2. **Pinterest sem credencial.** A rede aparece em Conexões dizendo que ainda não dá para conectar, e a
+   landing a anuncia como as outras.
 3. **Acesso do revisor.** Sem isso, o material do App Review não chega a ser avaliado.
 4. **Carrossel nunca publicado.** Quatro caminhos de código escritos a partir da documentação. O do
    Instagram cria os containers-filho e o pai numa tacada só, sem esperar o processamento de cada

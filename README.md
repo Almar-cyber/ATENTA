@@ -59,7 +59,8 @@ Para o CLI local que sobrou (`queue`, só leitura), copiar `.env.example` para `
 ## Conectar contas pelo app (Conexões)
 
 Depois de deployado, dá pra conectar LinkedIn / Meta (Instagram + Facebook) / Pinterest / TikTok
-**direto no dashboard**: header → **Conexões** → botão **Conectar** de cada rede. O fluxo abre o
+**direto no dashboard**: header → **Conexões** → botão **Conectar** de cada rede, que mostra antes o que
+aquela rede pede e por quê (`web/src/lib/permissoes.ts`). O fluxo abre o
 consentimento da plataforma e, ao voltar, o Worker grava a conta (nome puxado automático da API) e
 mostra "conta conectada com sucesso". **É o único caminho** — os CLIs `*-auth-url` e `youtube-auth`
 foram removidos: eles gravavam a conta sem dono, e desde que a identidade passou a vir da sessão uma

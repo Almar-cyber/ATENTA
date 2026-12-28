@@ -65,11 +65,14 @@ describe('ideias (/api/grid-previews)', () => {
 
   beforeEach(async () => {
     await resetDb();
-    await env.DB.prepare(
-      `insert into media_assets (id, storage_key, public_url, mime_type, size_bytes)
-       values ('md-1', 'k-1', 'https://cdn.exemplo/1.jpg', 'image/jpeg', 10)`
-    ).run();
     alice = await register('alice@exemplo.com');
+    // Com dono: a ideia só aceita arquivo de quem a cria.
+    await env.DB.prepare(
+      `insert into media_assets (id, storage_key, public_url, mime_type, size_bytes, owner_id)
+       values ('md-1', 'k-1', 'https://cdn.exemplo/1.jpg', 'image/jpeg', 10, ?)`
+    )
+      .bind(alice.id)
+      .run();
   });
 
   it('aceita ideia só com texto, e ela volta na listagem', async () => {
