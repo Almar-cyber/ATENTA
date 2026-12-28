@@ -280,6 +280,7 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | POST | `/api/post-targets/:id/postei` | "Já postei": o Story do "eu posto no app" vira `published`. Recusa (409) destino comum — o poller também o publicaria, e sairia duas vezes |
 | DELETE | `/api/post-targets/:id` | apaga o destino, e o post junto se era o último |
 | POST | `/api/media` | upload direto (≤60MB) |
+| POST | `/api/profile/excluir` | exclui a conta de quem está logado, com tudo o que é dela, no D1 e no R2 (`src/lib/excluirConta.ts`). Pede `senha` no corpo mesmo com sessão aberta — senha errada ou ausente é 400 e nada sai. Mesmo freio por IP do login (`LOGIN_LIMITE`). Derruba o cookie de sessão na resposta. Exigido pela App Store e pelo Google Play |
 | PUT/DELETE | `/api/profile/avatar` | avatar do usuário: guarda as ESCOLHAS (~140 bytes de JSON), não uma imagem. O desenho é montado no navegador pelo Open Peeps (CC0), então não há upload, cota nem purge. Toda variante passa por allowlist (`src/lib/avatar.ts`) porque o valor volta pra dentro de um `<svg>`. Nulo = usa o padrão derivado do id, ninguém fica sem rosto |
 | POST/PUT | `/api/media/multipart/*` | upload em partes — acima de 60MB estoura o limite de corpo (100MB) e de memória (128MB) do Worker |
 | GET | `/api/media/:id/bytes` | os bytes pela nossa origem, pro recorte no navegador não sujar o canvas |

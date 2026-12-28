@@ -66,6 +66,24 @@ export const requestPasswordReset = (email: string) =>
 export const resetPassword = (newPassword: string, token: string) =>
   post('/reset-password', { newPassword, token });
 
+/**
+ * Exclui a conta de quem está logado, com tudo o que é dela. Pede a senha de novo — ver o porquê em
+ * `excluirConta` (src/api.ts). Não passa pelo better-auth: o /delete-user dele apagaria sem senha
+ * quando a sessão é recente.
+ */
+export async function excluirConta(senha: string): Promise<void> {
+  const res = await fetch('/api/profile/excluir', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ senha }),
+  });
+  if (!res.ok) {
+    const json = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(json?.error ?? 'Não foi possível excluir a conta. Tente de novo em instantes.');
+  }
+}
+
 export type SessionState = { status: 'loading' } | { status: 'out' } | { status: 'in'; user: SessionUser };
 
 /**

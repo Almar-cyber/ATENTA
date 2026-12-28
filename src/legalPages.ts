@@ -221,9 +221,9 @@ exibe. Mídia de post ainda não publicado não é apagada.</li>
 <h2>Seus direitos (LGPD)</h2>
 <p>A Lei Geral de Proteção de Dados (Lei 13.709/2018) garante que você possa confirmar o
 tratamento, acessar, corrigir, portar, e pedir a <b>eliminação</b> dos seus dados, além de revogar
-consentimento a qualquer momento. No painel você já desconecta contas e exclui posts sozinho; para
-apagar tudo, veja <a href="/data-deletion">como excluir seus dados</a> ou escreva para
-contato@omangue.co. Respondemos em até 15 dias.</p>
+consentimento a qualquer momento. No painel você desconecta contas, exclui posts e exclui a conta
+inteira sozinho — veja <a href="/data-deletion">como excluir seus dados</a>. Para qualquer outro
+pedido, escreva para contato@omangue.co. Respondemos em até 15 dias.</p>
 
 <h2>Alterações</h2>
 <p>Se mudarmos algo relevante nesta política, avisamos por e-mail antes de a mudança valer.</p>`
@@ -307,12 +307,15 @@ Arquivos de posts já publicados são apagados automaticamente do nosso armazena
 da publicação.</p>
 
 <h2>3. Excluir a conta inteira</h2>
-<p>Escreva para <b><a href="mailto:contato@omangue.co">contato@omangue.co</a></b> a partir do e-mail
-cadastrado, com o assunto <b>"Excluir minha conta"</b>. Apagamos tudo — cadastro, tokens, posts,
-arquivos e métricas — em até <b>15 dias</b>, e confirmamos por e-mail quando terminar. Não é
-preciso justificar o pedido.</p>
-<p>Se você não tiver mais acesso ao e-mail cadastrado, escreva do endereço que puder e informe
-quais contas sociais estavam conectadas, para conseguirmos localizar o cadastro.</p>
+<p>No painel, toque no seu avatar (no canto de cima, à direita) → <b>Excluir conta</b>, e confirme
+com a sua senha. Apagamos tudo <b>na hora</b> — cadastro, tokens, posts, ideias, arquivos e
+métricas. Não é preciso justificar o pedido.</p>
+<p>Esqueceu a senha? Use <b>"Esqueci minha senha"</b> na tela de entrar. Se não conseguir entrar de
+jeito nenhum, escreva para <b><a href="mailto:contato@omangue.co">contato@omangue.co</a></b> a
+partir do e-mail cadastrado, com o assunto <b>"Excluir minha conta"</b>: apagamos em até
+<b>15 dias</b> e confirmamos por e-mail quando terminar. Sem acesso ao e-mail cadastrado, escreva
+do endereço que puder e informe quais contas sociais estavam conectadas, para conseguirmos
+localizar o cadastro.</p>
 
 <h2>O que não conseguimos apagar</h2>
 <p>Publicações que já foram ao ar pertencem à sua conta na rede social e só podem ser removidas lá
