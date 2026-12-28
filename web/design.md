@@ -67,6 +67,11 @@ sempre as classes utilitárias semânticas — nunca hex solto:
   superfície colorida; `atenta-icon.svg` no favicon **e como selo do header no celular**, onde o
   logotipo deitado não cabe. **PNG, não SVG, no wordmark** — o SVG deformava o "A" e o "N" em alguns
   renderizadores; a ressalva é das LETRAS, o selo é só path e vale em SVG.
+- Ícone de app (`apple-touch-icon.png` e `icons/`, usados pelo iPhone e pelo manifesto do PWA): o
+  desenho do `atenta-icon.svg` sobre um **quadrado amarelo inteiro**, sem canto arredondado nem
+  transparência — quem arredonda é o sistema, e qualquer margem transparente vira faixa preta ou
+  branca na tela de início (era o defeito do ícone antigo). O desenho ocupa 76% da largura no
+  `icon-*` e 61% no `maskable-*`, que é o que cabe no círculo de 80% que o Android pode recortar.
 
 **Segunda exceção — cores dos pilares de conteúdo.** `TAG_COLORS` (`src/lib/tags.ts`) tem seis tons que não significam nada no sistema; só precisam ser distinguíveis entre si. O banco guarda a CHAVE ('roxo'), nunca o hex, então mudar a paleta é editar um arquivo.
 
@@ -247,6 +252,13 @@ pontinho, a borda-esquerda de chips/tiles, o avatar do preview) — nunca como c
   `[data-drag-key]` que o hook põe em cada peça é o que o `index.css` usa pra desligar o menu da
   imagem e a seleção de texto, e pra a `<img>`/`<video>` de dentro não receber o toque. Teste em
   Chromium com toque simulado **não pega isso**: ele não tem esses gestos.
+- **PWA: o service worker não guarda o site.** `public/sw.js` só serve a página "Sem conexão"
+  (`public/offline.html`, tudo embutido, sem script) quando uma navegação falha; cada navegação vai
+  à rede como se ele não existisse. Guardar o `index.html` ou o bundle prenderia quem tem o app
+  instalado na versão velha depois de cada publicação, sem nada na tela dizendo isso. Ele também não
+  encosta em `/api/*` nem em `/oauth/*` (o código de autorização do conectar vale uma vez só), e por
+  isso não usa `navigationPreload`, que faria a navegação ignorada ir à rede duas vezes. Mudou a
+  página offline? Troque `VERSAO` no `sw.js`. Registrado em `main.tsx`, só no build.
 - **`useMediaUrl`** (`src/lib/useMediaUrl.ts`): resolve um `QueuedMedia` pra URL exibível (object
   URL pro `File` ainda não enviado, com revoke no cleanup; `public_url` pro que já foi upload).
   Compartilhado por `PostPreview` e `MediaQueueGrid` — não duplicar essa lógica.

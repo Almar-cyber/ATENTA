@@ -18,3 +18,14 @@ createRoot(document.getElementById('root')!).render(
     </MotionConfig>
   </StrictMode>
 );
+
+// Service worker: é ele que, junto do manifesto, torna o ATENTA instalável. Ele não guarda o site
+// (ver public/sw.js) — só mostra "Sem conexão" quando a rede cai. Só no build: no `vite dev` ele
+// atrapalharia o recarregamento a quente.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // Sem service worker o site funciona igual; só não fica instalável em alguns navegadores.
+    });
+  });
+}

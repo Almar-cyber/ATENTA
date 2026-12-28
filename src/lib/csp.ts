@@ -61,6 +61,10 @@ export function cspPaginaServida(hashes: string[]): string {
     "img-src 'self' data:",
     // A landing chama /api/auth/get-session e /api/atendente, ambos na própria origem.
     "connect-src 'self'",
+    // O manifesto do PWA (web/public/manifest.webmanifest): é o que faz "Adicionar à Tela de
+    // Início" a partir da landing abrir o app em /app, e não um atalho pra landing. Sem esta linha
+    // o default-src 'none' recusa o manifesto calado, e a instalação vira um favorito comum.
+    "manifest-src 'self'",
     "form-action 'self'",
     "frame-ancestors 'self'",
     "base-uri 'none'",
