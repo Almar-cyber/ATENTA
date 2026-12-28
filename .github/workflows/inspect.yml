@@ -105,6 +105,7 @@ jobs:
           select d.n as dono, exists (select 1 from "user" u where u.id = a.owner_id) as dono_tem_login,
             substr(a.id, 1, 8) as conta, a.platform as rede, a.status,
             substr(a.created_at, 1, 16) as criada, substr(a.updated_at, 1, 16) as reconectada,
+            json_extract(a.extra, '$.recusa_meta') as recusa_meta,
             a.token_ciphertext is not null as tem_token, a.scope is not null as escopo_lido,
             instr(coalesce(a.scope, ''), 'pages_read_engagement') > 0 as p_engajamento,
             instr(coalesce(a.scope, ''), 'instagram_basic') > 0 as p_ig_basico,

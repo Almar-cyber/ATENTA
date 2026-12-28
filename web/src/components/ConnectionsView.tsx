@@ -25,6 +25,9 @@ function connectHref(platform: Platform): string {
 export function ConnectionsView({ onBack }: { onBack: () => void }) {
   const { accounts, reload } = useScheduler();
   const [busy, setBusy] = useState<string | null>(null);
+  const temMeta = accounts.some(
+    (a) => (a.platform === 'facebook' || a.platform === 'instagram') && a.status !== 'disabled'
+  );
 
   // Desconectar apaga o token no servidor. A confirmação existe porque a ação é irreversível pelo
   // app — voltar exige passar pelo consentimento da rede social de novo.
@@ -110,7 +113,18 @@ export function ConnectionsView({ onBack }: { onBack: () => void }) {
 
                   <div className="mt-auto space-y-2 pt-1">
                     {(platform === 'instagram' || platform === 'facebook') && (
-                      <p className="text-xs text-muted-foreground">Instagram e Facebook conectam juntos pela Meta.</p>
+                      <p className="text-xs text-muted-foreground">
+                        Instagram e Facebook conectam juntos pela Meta.
+                        {/* Só com conta já conectada: é aí que existe algo a perder, e o botão ao lado
+                            diz "Conectar outra", que convida a marcar só a nova. */}
+                        {temMeta && (
+                          <>
+                            {' '}
+                            No Facebook, <b>marque também as que já estão aqui</b>: a que ficar desmarcada perde o
+                            acesso.
+                          </>
+                        )}
+                      </p>
                     )}
                     <Button
                       variant={hasAccounts ? 'outline' : 'default'}
