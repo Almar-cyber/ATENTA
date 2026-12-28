@@ -259,6 +259,10 @@ pontinho, a borda-esquerda de chips/tiles, o avatar do preview) — nunca como c
   encosta em `/api/*` nem em `/oauth/*` (o código de autorização do conectar vale uma vez só), e por
   isso não usa `navigationPreload`, que faria a navegação ignorada ir à rede duas vezes. Mudou a
   página offline? Troque `VERSAO` no `sw.js`. Registrado em `main.tsx`, só no build.
+  **A página offline é guardada como cópia nova, não como a resposta do `fetch`**: na Cloudflare,
+  `/offline.html` responde 307 pra `/offline`, a resposta que segue o redirecionamento sai marcada
+  como redirecionada, e o navegador recusa usá-la no lugar de uma navegação — a página "Sem
+  conexão" virava o erro do navegador. O `vite preview` não redireciona, então só aparece no ar.
 - **`useMediaUrl`** (`src/lib/useMediaUrl.ts`): resolve um `QueuedMedia` pra URL exibível (object
   URL pro `File` ainda não enviado, com revoke no cleanup; `public_url` pro que já foi upload).
   Compartilhado por `PostPreview` e `MediaQueueGrid` — não duplicar essa lógica.

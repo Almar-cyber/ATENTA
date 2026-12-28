@@ -8,16 +8,25 @@
 //
 // Mudou a página offline? Troque VERSAO: é o que faz o navegador instalar o worker novo e apagar o
 // cache antigo.
-const VERSAO = 'atenta-offline-v1';
+const VERSAO = 'atenta-offline-v2';
 const OFFLINE = '/offline.html';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(VERSAO)
+    (async () => {
       // cache: 'reload' pula o cache HTTP: a cópia guardada é a do servidor, não uma velha do disco.
-      .then((cache) => cache.add(new Request(OFFLINE, { cache: 'reload' })))
-      .then(() => self.skipWaiting())
+      const res = await fetch(OFFLINE, { cache: 'reload' });
+      if (!res.ok) throw new Error(`offline.html respondeu ${res.status}`);
+      // Guarda uma resposta NOVA, e não a que veio do fetch. Na Cloudflare, /offline.html responde
+      // 307 pra /offline, e a resposta que segue esse redirecionamento sai marcada como
+      // "redirecionada" — e o navegador se recusa a usar resposta assim no lugar de uma navegação:
+      // a página "Sem conexão" virava o erro do navegador de novo. Copiar corpo e cabeçalhos tira a
+      // marca, com ou sem redirecionamento no meio.
+      const limpa = new Response(await res.blob(), { status: 200, headers: res.headers });
+      const cache = await caches.open(VERSAO);
+      await cache.put(OFFLINE, limpa);
+      await self.skipWaiting();
+    })()
   );
 });
 
