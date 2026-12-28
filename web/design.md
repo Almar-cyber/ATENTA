@@ -207,7 +207,7 @@ pontinho, a borda-esquerda de chips/tiles, o avatar do preview) — nunca como c
   redireciona pra `/app?connected=<rede>` (ou `connect_error=<rede>&reason=<motivo>`, que abre o
   `ConexaoFalhouDialog`) e o `Dashboard` (efeito no mount) lê o param, dá `reload()` e
   abre o modal de sucesso. Meta cobre Instagram+Facebook juntos; várias contas por rede convivem
-  (o schema é `unique(platform, external_account_id)`, ver migração 0002).
+  (o schema é único por dono, rede e `external_account_id`, ver migrações 0002 e 0022).
 - **Superfícies flutuantes** (`Tooltip`, `HoverCard`, `DropdownMenu`, `Select`, `Popover`): mesma linguagem
   dos botões e cards — `border-2 border-foreground` + `shadow-[3px_3px_0_0_var(--foreground)]`, sem
   sombra difusa nem `ring`. O tooltip é claro (`bg-card`), não a pílula escura do preset, e não tem

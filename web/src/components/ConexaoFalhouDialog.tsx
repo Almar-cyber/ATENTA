@@ -1,6 +1,7 @@
 import { TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { conectarRede } from '@/lib/conectar';
 import { PLATFORM_LABELS } from '@/lib/platforms';
 import type { Platform } from '@/lib/types';
 
@@ -73,7 +74,8 @@ export function ConexaoFalhouDialog({ falha, onClose }: { falha: ConexaoFalhou |
               <Button
                 size="lg"
                 onClick={() => {
-                  window.location.href = `/api/connect/${encodeURIComponent(falha.rede)}`;
+                  // O nome da rede veio da URL: escapado, pra não virar outro caminho.
+                  conectarRede(encodeURIComponent(falha.rede));
                 }}
               >
                 Conectar de novo
