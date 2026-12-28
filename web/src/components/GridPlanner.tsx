@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { CalendarPlus, Clapperboard, Grid3x3, HelpCircle, ImagePlus, ImageIcon, Layers, Lightbulb, Loader2, PenLine, Plus, Undo2, X } from 'lucide-react';
-import { toast } from 'sonner';
+import { aviso } from '@/lib/aviso';
 import type { Account, GridPreview, Post, Target } from '@/lib/types';
 import { ALLOWED_MIME_TYPES, isVideoMime } from '@/lib/platforms';
 import { fmtDateTime } from '@/lib/format';
@@ -46,6 +46,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { DialogSelection } from './PostDialog';
 
 const HOUR_MS = 3_600_000;
+
+/** O que a peça diz enquanto está sobre um publicado. Já foi um aviso no topo da tela, depois de soltar:
+ *  chegava tarde, tapava a barra do perfil e se empilhava a cada tentativa. */
+const MOTIVO_DO_PUBLICADO = 'Fica antes dos publicados';
 
 export function GridPlanner({
   onOpen,
@@ -169,7 +173,7 @@ export function GridPlanner({
   //
   // A tela muda JÁ, com o mesmo plano que vai pro servidor. Antes ela esperava a gravação e mais três
   // buscas, e a peça solta voltava pro lugar antigo por um ou dois segundos antes de ir pro novo.
-  function applyArrangement(next: Movable[], snapshot: Movable[] | null, okMsg: string) {
+  function applyArrangement(next: Movable[], snapshot: Movable[] | null) {
     const horaAtual = new Map((posts ?? []).map((p) => [p.id, p.scheduled_for]));
     const lugarAtual = new Map(previews.map((p) => [p.id, p.sort_at]));
     // O Desfazer guarda um arranjo de antes: vale a ORDEM dele, com os horários de agora, e sem o que saiu.
@@ -196,7 +200,7 @@ export function GridPlanner({
         // A grade é mais-novo-primeiro e o servidor dá o horário mais cedo ao primeiro id — daí o reverse.
         if (mudouHorario) await reschedule(plan.postOrder.slice().reverse());
         await Promise.all(mudaram.map(([id, at]) => updateGridPreview(id, { sort_at: at })));
-        toast.success(okMsg, { id: 'ordem-da-grade' });
+        // Sem aviso de sucesso: a ordem nova já está na tela, e o Desfazer acende na barra.
       } catch (err) {
         // Não gravou, então a tela não pode dizer que gravou. Com outro arraste esperando a vez, quem acerta
         // a tela é a busca do fim.
@@ -205,7 +209,7 @@ export function GridPlanner({
           setPreviews(antes.ideias);
           setUndo(antes.undo);
         }
-        toast.error(err instanceof Error ? err.message : String(err));
+        aviso.erro(err);
       } finally {
         gravando.current--;
       }
@@ -216,16 +220,13 @@ export function GridPlanner({
 
   function mover(fromKey: string, toKey: string): boolean {
     const destino = destinoDaPeca(movableTiles.map((t) => t.key), fromKey, toKey);
-    if (!destino) {
-      // Só acontece ao soltar num publicado a peça que já é a mais perto dele. Silêncio aqui parecia
-      // "o arrastar não funciona", e não é erro de ninguém: é onde ela pode ficar.
-      toast.info('Ela já está no lugar certo: o que ainda vai sair fica na frente do que já foi publicado.');
-      return false;
-    }
-    applyArrangement(moveItem(movable, destino.de, destino.pra), movable, 'Ordem atualizada.');
+    // Só acontece ao soltar num publicado a peça que já é a mais perto dele. Quem explica é o próprio
+    // arraste, antes de soltar (`MOTIVO_DO_PUBLICADO`): a peça volta e não há mais o que dizer.
+    if (!destino) return false;
+    applyArrangement(moveItem(movable, destino.de, destino.pra), movable);
     return true;
   }
-  const arraste = usePressDrag(mover);
+  const arraste = usePressDrag(mover, MOTIVO_DO_PUBLICADO);
   // O motion anima as peças quando a ORDEM muda (Desfazer, ideia nova), e só mede a página nesses momentos:
   // sem isto ele mediria todas a cada render. Durante o arraste quem move é o `usePressDrag`.
   const ordemNaTela = `${mostraProxima}|${tiles.map((t) => t.key).join('|')}`;
@@ -235,7 +236,7 @@ export function GridPlanner({
     const accepted = Array.from(files).filter((f) => ALLOWED_MIME_TYPES.includes(f.type));
     const rejected = Array.from(files).filter((f) => !ALLOWED_MIME_TYPES.includes(f.type));
     if (rejected.length) {
-      toast.error(`Formato não suportado: ${rejected.map((f) => f.name).join(', ')} — use JPEG, PNG, MP4 ou MOV.`);
+      aviso.erro(`Formato não suportado: ${rejected.map((f) => f.name).join(', ')} — use JPEG, PNG, MP4 ou MOV.`);
     }
     if (!accepted.length) return;
 
@@ -258,9 +259,9 @@ export function GridPlanner({
       await refreshPreviews();
       // Dá pra pôr foto com qualquer aba aberta (o ícone é na barra do topo): mostra onde ela foi parar.
       setAba('grade');
-      toast.success(accepted.length > 1 ? `${accepted.length} ideias na grade.` : 'Ideia na grade.');
+      aviso.ok(accepted.length > 1 ? `${accepted.length} ideias na grade.` : 'Ideia na grade.');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      aviso.erro(err);
     } finally {
       setAdding(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -272,7 +273,7 @@ export function GridPlanner({
       await deleteGridPreview(preview.id);
       await refreshPreviews();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      aviso.erro(err);
     }
   }
 
@@ -619,7 +620,7 @@ export function GridPlanner({
                 disabled={!undo}
                 aria-label="Desfazer a última mudança de ordem"
                 title="Desfazer"
-                onClick={() => undo && applyArrangement(undo, null, 'Ordem anterior restaurada.')}
+                onClick={() => undo && applyArrangement(undo, null)}
               >
                 <Undo2 className="size-5" />
               </Button>

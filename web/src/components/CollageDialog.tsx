@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { ArrowLeft, ArrowRight, ImagePlus, LayoutPanelLeft, Plus, ScanLine } from 'lucide-react';
-import { toast } from 'sonner';
+import { textoDoErro } from '@/lib/aviso';
+import { InlineAlert } from '@/components/ui/inline-alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
@@ -83,6 +84,7 @@ export function CollageDialog({
   const [pegou, setPegou] = useState<number | null>(null);
   const [sobre, setSobre] = useState<number | null>(null);
   const [largura, setLargura] = useState(0);
+  const [erro, setErro] = useState<string | null>(null);
   const toque = useMediaQuery('(pointer: coarse)');
 
   const caixas = caixasDe(layout);
@@ -157,14 +159,15 @@ export function CollageDialog({
     if (inputRef.current) inputRef.current.value = '';
     if (!file) return;
     if (file.type !== 'image/jpeg' && file.type !== 'image/png') {
-      toast.error('No Layout entra só foto (JPEG ou PNG).');
+      setErro('No Layout entra só foto (JPEG ou PNG).');
       return;
     }
     const meta = await readMediaMetadata(file);
     if (!meta.width || !meta.height) {
-      toast.error(`Não deu pra ler ${file.name}.`);
+      setErro(`Não deu pra ler ${file.name}.`);
       return;
     }
+    setErro(null);
     const i = escolhendoPara.current;
     const nova: Item = { foto: { id: crypto.randomUUID(), file, width: meta.width, height: meta.height }, ajuste: AJUSTE_PADRAO };
     setItens((lista) => {
@@ -309,6 +312,7 @@ export function CollageDialog({
 
   async function usar() {
     if (faltam) return;
+    setErro(null);
     setGerando(true);
     try {
       const prontos = usados as Item[];
@@ -317,7 +321,7 @@ export function CollageDialog({
       const arquivo = await comporColagem(layout, fotos, ajustes);
       onPronto({ layout, fotos, ajustes }, arquivo, sobras);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      setErro(textoDoErro(err));
       setGerando(false);
     }
   }
@@ -503,6 +507,11 @@ export function CollageDialog({
           onChange={(e) => aoEscolher(e.target.files?.[0])}
         />
 
+        {erro && (
+          <InlineAlert role="alert" className="shrink-0">
+            {erro}
+          </InlineAlert>
+        )}
         <DialogFooter className="shrink-0">
           <Button variant="outline" onClick={onCancelar} disabled={gerando}>
             Cancelar

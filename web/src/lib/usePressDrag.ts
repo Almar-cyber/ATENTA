@@ -171,12 +171,18 @@ function engolirClique() {
  * `onDrop(de, para)` recebe as chaves da peça e do lugar onde ela caiu, e devolve se a ordem MUDOU. Quem
  * muda a lista tem que mudar na hora (não depois de o servidor responder): é ela que segura as peças onde
  * o arraste as deixou. Devolvendo `false`, tudo volta pro lugar.
+ *
+ * `motivoDaFixa` é o que a peça na mão diz enquanto está sobre uma que não se move. É escrito NELA, e não na
+ * de baixo, que o dedo e a própria peça estão tapando; e durante o gesto, e não num aviso depois dele, que é
+ * quando a pessoa ainda pode escolher outro lugar.
  */
-export function usePressDrag(onDrop: (de: string, para: string) => boolean): PressDrag {
+export function usePressDrag(onDrop: (de: string, para: string) => boolean, motivoDaFixa?: string): PressDrag {
   const container = useRef<HTMLElement | null>(null);
   const gesto = useRef<Gesto | null>(null);
   const onDropRef = useRef(onDrop);
   onDropRef.current = onDrop;
+  const motivoRef = useRef(motivoDaFixa);
+  motivoRef.current = motivoDaFixa;
 
   // As funções do gesto falam entre si e com listeners nativos, então são criadas uma vez só e leem tudo de
   // refs: estado do React chegaria velho aqui dentro.
@@ -206,6 +212,8 @@ export function usePressDrag(onDrop: (de: string, para: string) => boolean): Pre
       const fixo = movel === -1 ? lugarEm(m.lugaresFixos, p.x, p.y) : -1;
       // Fora de todos os lugares, fica valendo o último: soltar faz o que a tela está mostrando.
       if (movel === -1 && fixo === -1) return;
+      if (movel === -1 && motivoRef.current) m.copia.setAttribute('data-motivo', motivoRef.current);
+      else m.copia.removeAttribute('data-motivo');
       m.sobre = (movel === -1 ? m.fixas[fixo] : m.moveis[movel]).dataset.dragKey ?? '';
       const pra = movel === -1 ? m.moveis.length - 1 : movel;
       if (pra === m.pra) return;
@@ -316,6 +324,7 @@ export function usePressDrag(onDrop: (de: string, para: string) => boolean): Pre
       const x = c.x + r.left - cont.scrollLeft;
       const y = c.y + r.top - cont.scrollTop;
       m.copia.removeAttribute('data-na-mao');
+      m.copia.removeAttribute('data-motivo');
       const voo = m.copia.animate(
         [{ translate: m.copia.style.translate }, { translate: `${x}px ${y}px` }],
         { duration: ASSENTAR_MS, easing: CURVA, fill: 'forwards' }

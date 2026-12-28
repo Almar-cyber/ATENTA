@@ -238,7 +238,24 @@ pontinho, a borda-esquerda de chips/tiles, o avatar do preview) — nunca como c
   dos botões e cards — `border-2 border-foreground` + `shadow-[3px_3px_0_0_var(--foreground)]`, sem
   sombra difusa nem `ring`. O tooltip é claro (`bg-card`), não a pílula escura do preset, e não tem
   seta: um losango girado não carrega a borda de 2px sem emendar torto.
-- **Toasts**: `sonner` (`toast.success/error`) pra todo feedback de ação; nunca `alert()`. Mesma
+- **Avisos: onde, quanto tempo, quantos.** Antes de escrever um, a pergunta é onde a pessoa está olhando.
+  Do mais perto pro mais longe:
+  1. **Nenhum**, se a tela já mostra o resultado: a peça mudou de lugar na grade, o editor abriu preenchido,
+     o item sumiu da lista. "Ordem atualizada." era uma frase repetindo o que o olho acabou de ver.
+  2. **Na própria coisa**: o botão Copiar vira "Copiada"; a peça na mão diz "Fica antes dos publicados"
+     enquanto está sobre um publicado (`motivoDaFixa`, no `usePressDrag`), e não depois de soltar.
+  3. **No formulário** (`InlineAlert` com `role="alert"`), pra todo erro dentro de um editor ou do login: o de
+     arquivo embaixo da mídia, o do envio em cima do botão. No pé da tela ele taparia o botão de tentar de
+     novo e, no celular, ficaria atrás do teclado.
+  4. **No pé da tela** (`aviso`, de `src/lib/aviso.ts`), pro resto: o que aconteceu com algo que já saiu da
+     vista ("Na fila: sai amanhã 9:00"). Nunca `alert()`, e nunca o `toast` do sonner direto.
+
+  O `aviso` garante as três regras: **um por vez** (o novo tira o anterior, empilhado ninguém lê); **de 6 a
+  10 segundos**, conforme o tamanho do texto (`tempoDoAviso`, com teste), sempre 10 quando há botão; e **erro
+  não some sozinho**, fica com um X até a pessoa fechar. Fica **embaixo** porque em cima tapava o que é preso
+  lá (o @ do perfil, o Desfazer, o cabeçalho). Quem monta um diálogo com o Radix direto, sem o
+  `DialogContent`, passa `onInteractOutside={ignorarAvisos}`, senão tocar no X do aviso fecha a janela.
+- **Aparência do aviso**: `sonner`. Mesma
   estética das outras superfícies — fundo claro, borda preta de 2px, sombra deslocada sólida. O
   `richColors` fica só no ícone e no texto (verde/vermelho); o bloco pastel de fundo foi trocado
   por `var(--card)`. As classes precisam de `!`: o sonner traz o próprio `box-shadow` difuso na
@@ -266,6 +283,8 @@ pontinho, a borda-esquerda de chips/tiles, o avatar do preview) — nunca como c
   `{...arraste.itemProps(key, movable)}` em cada peça. O que ele garante, e uma lista nova herda:
   - **A tela mostra o resultado antes de soltar.** A peça sai do lugar e segue o dedo, as outras abrem
     espaço (180ms), o lugar dela fica tracejado, e perto da borda a lista rola sozinha. Esc devolve.
+  - **O que não se move se apaga** (`[data-drag-fixa]`) enquanto uma peça está na mão, e `motivoDaFixa` é o que
+    ela diz quando passa por cima: escrito NELA, porque a de baixo está tapada pelo dedo.
   - **Pegar é rápido.** No toque, 200ms parado, com a peça afundando desde o encostar; no mouse, mover 4px
     com o botão apertado. O segurar não é enfeite: pra a página não rolar junto é preciso
     `preventDefault()` no `touchmove`, e isso não desfaz uma rolagem já começada. `touch-action: none` nas
@@ -297,7 +316,7 @@ pontinho, a borda-esquerda de chips/tiles, o avatar do preview) — nunca como c
   - **As bordas do iPhone são do site.** O app usa `contentInset: 'never'` e a página tem
     `viewport-fit=cover`; quem afasta o conteúdo do relógio e da barra de início é a utilitária
     `area-segura` (`index.css`, os quatro `env(safe-area-inset-*)`) na raiz de cada tela inteira, e o
-    `offset` do `Toaster`. Tela nova que ocupe a tela toda (fora do `App`) leva `area-segura` na raiz.
+    `offset` do `Toaster` (o aviso sobe o tanto da barra de início). Tela nova que ocupe a tela toda (fora do `App`) leva `area-segura` na raiz.
     Os modais ficam fora dessa raiz (portal), então o `DialogContent` centraliza na área livre, e não
     na tela; modal com altura perto de 100% desconta os dois `env()` da altura (ver `CollageDialog`),
     senão o título e o X nascem embaixo do relógio. Em `calc()` de classe, `_` em volta de `+` e `-`

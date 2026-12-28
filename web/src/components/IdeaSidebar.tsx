@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CalendarPlus, ImageIcon, ImagePlus, Loader2, Plus, X } from 'lucide-react';
-import { toast } from 'sonner';
+import { aviso } from '@/lib/aviso';
 import type { Tag } from '@/lib/api';
 import type { GridPreview } from '@/lib/types';
 import { ALLOWED_MIME_TYPES, isVideoMime } from '@/lib/platforms';
@@ -86,7 +86,7 @@ export function IdeaSidebar({
       await updateGridPreview(id, { tag_id: tagId });
       await Promise.all([onRefresh(), reload()]);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      aviso.erro(err);
     }
   }
 
@@ -105,7 +105,7 @@ export function IdeaSidebar({
       setTexto('');
       await onRefresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      aviso.erro(err);
     } finally {
       setSalvando(false);
     }
@@ -118,7 +118,7 @@ export function IdeaSidebar({
     if (fileRef.current) fileRef.current.value = '';
     if (!file || !id) return;
     if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-      toast.error('Formato não aceito. Use JPEG, PNG, MP4 ou MOV.');
+      aviso.erro('Formato não aceito. Use JPEG, PNG, MP4 ou MOV.');
       return;
     }
     setAnexando(id);
@@ -127,9 +127,9 @@ export function IdeaSidebar({
       const enviada = await uploadMedia(file, meta);
       await updateGridPreview(id, { media_asset_id: enviada.id });
       await onRefresh();
-      toast.success('Arte anexada — a ideia já aparece na grade.');
+      aviso.ok('Arte anexada — a ideia já aparece na grade.');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      aviso.erro(err);
     } finally {
       setAnexando(null);
     }

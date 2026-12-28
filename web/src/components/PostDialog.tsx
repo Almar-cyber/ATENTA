@@ -1,4 +1,4 @@
-import { toast } from 'sonner';
+import { aviso } from '@/lib/aviso';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -57,10 +57,10 @@ export function PostDialog({
     if (!target) return;
     const proximo = proximoParaPostar(posts, target);
     if (proximo && onTrocar) {
-      toast.success('Marcado como postado. Agora o próximo.');
+      aviso.ok('Marcado como postado. Agora o próximo.');
       onTrocar(proximo);
     } else {
-      toast.success('Marcado como postado.');
+      aviso.ok('Marcado como postado.');
       onClose();
     }
     await reload();
@@ -69,11 +69,11 @@ export function PostDialog({
   async function act(fn: () => Promise<unknown>, ok: string) {
     try {
       await fn();
-      toast.success(ok);
+      aviso.ok(ok);
       onClose();
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      aviso.erro(err);
     }
   }
 

@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import { Crop, ImagePlus, RefreshCw, X, ImageIcon, Film } from 'lucide-react';
-import { toast } from 'sonner';
 import type { QueuedMedia } from '@/lib/types';
 import { ALLOWED_MIME_TYPES, isVideoMime } from '@/lib/platforms';
 import { useMediaUrl, videoPosterUrl } from '@/lib/useMediaUrl';
@@ -102,6 +101,7 @@ export function MediaQueueGrid({
   onReplace,
   onCrop,
   onAdd,
+  onRecusado,
 }: {
   items: QueuedMedia[];
   onReorder: (next: QueuedMedia[]) => void;
@@ -111,6 +111,8 @@ export function MediaQueueGrid({
   /** Abre o seletor de arquivos. Vem como um tile pontilhado no fim da grade — o `<input type=file>`
    *  cru ocupava uma linha inteira do formulário pra fazer a mesma coisa. */
   onAdd?: () => void;
+  /** O arquivo escolhido no Trocar não serve. Quem monta a grade diz isso embaixo dela. */
+  onRecusado: (motivo: string) => void;
 }) {
   const replaceKey = useRef<string | null>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
@@ -136,7 +138,7 @@ export function MediaQueueGrid({
     replaceKey.current = null;
     if (!file || !key) return;
     if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-      toast.error(`Não suportado: ${file.name} (${file.type || 'tipo desconhecido'}). Use JPEG, PNG, MP4 ou MOV.`);
+      onRecusado(`Não suportado: ${file.name} (${file.type || 'tipo desconhecido'}). Use JPEG, PNG, MP4 ou MOV.`);
       return;
     }
     onReplace(key, file);

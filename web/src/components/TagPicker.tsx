@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Loader2, Plus, Tag as TagIcon, X } from 'lucide-react';
-import { toast } from 'sonner';
+import { textoDoErro } from '@/lib/aviso';
+import { InlineAlert } from '@/components/ui/inline-alert';
 import type { Tag } from '@/lib/api';
 import { createTag } from '@/lib/api';
 import { proximaCor, tagColor } from '@/lib/tags';
@@ -36,10 +37,13 @@ export function TagPicker({
   const [aberto, setAberto] = useState(false);
   const [texto, setTexto] = useState('');
   const [criando, setCriando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
   const atual = tags.find((t) => t.id === value) ?? null;
 
   useEffect(() => {
-    if (!aberto) setTexto('');
+    if (aberto) return;
+    setTexto('');
+    setErro(null);
   }, [aberto]);
 
   const busca = texto.trim().toLowerCase();
@@ -50,6 +54,7 @@ export function TagPicker({
     const name = texto.trim();
     if (!name || criando) return;
     setCriando(true);
+    setErro(null);
     try {
       // O servidor devolve o pilar existente (200) em vez de erro quando o nome repete ignorando
       // caixa — então digitar "viagem" tendo "Viagem" seleciona o certo em vez de reclamar.
@@ -58,7 +63,7 @@ export function TagPicker({
       onChange(nova.id);
       setAberto(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      setErro(textoDoErro(err));
     } finally {
       setCriando(false);
     }
@@ -101,6 +106,11 @@ export function TagPicker({
           placeholder="Buscar ou criar…"
           className="mb-1.5 h-8 w-full rounded-md border px-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
         />
+        {erro && (
+          <InlineAlert role="alert" className="mb-1.5">
+            {erro}
+          </InlineAlert>
+        )}
 
         <div className="max-h-56 overflow-y-auto">
           {value && (

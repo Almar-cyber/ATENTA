@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { toast } from 'sonner';
+import { aviso, textoDoErro } from '@/lib/aviso';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
@@ -46,6 +46,7 @@ import { SchedulePicker } from './SchedulePicker';
 import { ComposerHints } from './ComposerHints';
 import type { Hint } from './ComposerHints';
 import { EmptyState } from '@/components/ui/empty-state';
+import { InlineAlert } from '@/components/ui/inline-alert';
 import { PlatformIcon } from './PlatformIcon';
 import { TagPicker } from './TagPicker';
 
@@ -108,6 +109,10 @@ export function PostComposer({
    *  conteúdo, não da rede onde ele sai. */
   const [tagId, setTagId] = useState<string | null>(null);
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
+  // Erros ficam no editor, junto do que os causou: o de arquivo embaixo da mídia, o do envio em cima do
+  // botão. No pé da tela eles tapariam justamente o botão de tentar de novo.
+  const [erroDaMidia, setErroDaMidia] = useState<string | null>(null);
+  const [erroDoEnvio, setErroDoEnvio] = useState<string | null>(null);
   /** O que muda no texto quando se edita um rascunho: salvar não agenda, e a hora de um quadro sem data
    *  vale pra sequência toda. Só tem sentido com `editingPostId`. */
   const [editando, setEditando] = useState({ rascunho: false, sequenciaSemData: false });
@@ -154,7 +159,6 @@ export function PostComposer({
           height: m.height ?? undefined,
         }))
       );
-      toast.success('Post duplicado — escolha uma nova data.');
       onRequestOpen?.();
     });
   }, []);
@@ -226,7 +230,6 @@ export function PostComposer({
           post.targets.filter((t) => t.caption_override != null).map((t) => [t.account_id, t.caption_override as string])
         )
       );
-      toast.success('Editando post — altere e salve.');
       onRequestOpen?.();
     });
   }, []);
@@ -252,9 +255,6 @@ export function PostComposer({
       );
       if (ideia.body) setBody(ideia.body);
       setTagId(ideia.tagId ?? null);
-      toast.success(
-        ideia.media ? 'Ideia carregada — escolha conta e data.' : 'Texto da ideia carregado — falta a arte, a conta e a data.'
-      );
       onRequestOpen?.();
     });
   }, []);
@@ -294,8 +294,8 @@ export function PostComposer({
       accepted.push(file);
     });
     if (rejected.length) {
-      toast.error(`Não suportado: ${rejected.join(', ')}. Use JPEG, PNG, MP4 ou MOV — RAW de câmera precisa ser exportado antes.`);
-    }
+      setErroDaMidia(`Não suportado: ${rejected.join(', ')}. Use JPEG, PNG, MP4 ou MOV — RAW de câmera precisa ser exportado antes.`);
+    } else setErroDaMidia(null);
     if (fileRef.current) fileRef.current.value = '';
     if (accepted.length === 0) return;
     const add: QueuedMedia[] = await Promise.all(
@@ -320,6 +320,7 @@ export function PostComposer({
   // Replaces the media in one carousel slot without disturbing the others' order — distinct
   // from remove+re-add, which would drop the new file at the end of the queue instead.
   async function replaceMedia(key: string, file: File) {
+    setErroDaMidia(null);
     const meta = await readMediaMetadata(file);
     setQueue((q) => q.map((item) => (item.key === key ? { key: newKey(), file, name: file.name, mime_type: file.type, ...meta } : item)));
   }
@@ -334,8 +335,9 @@ export function PostComposer({
       try {
         const file = await fetchMediaFile(item.assetId, item.name || 'midia.jpg');
         setQueue((q) => q.map((i) => (i.key === key ? { ...i, file } : i)));
+        setErroDaMidia(null);
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : String(err));
+        setErroDaMidia(textoDoErro(err));
         return;
       }
     }
@@ -359,6 +361,8 @@ export function PostComposer({
   }
 
   function resetForm() {
+    setErroDaMidia(null);
+    setErroDoEnvio(null);
     setTitle('');
     setBody('');
     setScheduledLocal('');
@@ -602,25 +606,27 @@ export function PostComposer({
   /** Há algo pendente? Mostra o quê e devolve `true`. O botão de agendar fica ligado mesmo assim: um
    *  botão apagado não diz o que falta, e é o toque nele que transforma a orientação em cobrança. */
   function pendencias(): boolean {
+    setErroDoEnvio(null);
     if (hasBlockingProblem) setTentativas((n) => n + 1);
     return hasBlockingProblem;
   }
 
   async function submit(asDraft: boolean, whenLocal?: string) {
-    if (selectedAccounts.length === 0) return toast.error('Selecione ao menos uma conta de destino.');
+    if (selectedAccounts.length === 0) return setErroDoEnvio('Selecione ao menos uma conta de destino.');
     // Rascunho pode não ter data (é guardar antes de decidir), e aí fica SEM: a hora se escolhe ao
     // mandar pra fila. Já ganhou uma inventada, "amanhã às 9h", que a tela mostrava como escolha da
     // pessoa e que um clique em "p/ fila" aceitava.
     const when = whenLocal ?? scheduledLocal;
-    if (!when && !asDraft) return toast.error('Escolha quando publicar.');
+    if (!when && !asDraft) return setErroDoEnvio('Escolha quando publicar.');
     const quando = when ? localToIso(when) : undefined;
     // Rascunho pula (mesma lógica de "captura antes de estar pronto" da mídia); só bloqueia ao
     // mandar pra fila de verdade. Sem valor padrão de propósito — ver o comentário no useState.
     if (!asDraft && selectedAccounts.some((a) => a.platform === 'tiktok') && !tiktokPrivacy) {
-      return toast.error('Escolha o nível de privacidade do TikTok antes de agendar.');
+      return setErroDoEnvio('Escolha o nível de privacidade do TikTok antes de agendar.');
     }
 
     setSubmitting(true);
+    setErroDoEnvio(null);
     try {
       // Sem o progresso, o botão ficava em "Agendando..." parado durante todo o upload — num vídeo
       // de um minuto, tempo bastante pra parecer travado e a pessoa recarregar a página.
@@ -685,11 +691,11 @@ export function PostComposer({
       }
       if (asDraft) {
         // Sem data ele não aparece em dia nenhum do calendário: dizer onde está evita a caçada.
-        toast.success(quando ? 'Rascunho salvo.' : 'Rascunho salvo, sem data.', {
-          description: quando ? undefined : 'Fica no topo da Lista, na Agenda. Você escolhe quando ao mandar pra fila.',
+        aviso.ok(quando ? 'Rascunho salvo.' : 'Rascunho salvo, sem data.', {
+          detalhe: quando ? undefined : 'Fica no topo da Lista, na Agenda. Você escolhe quando ao mandar pra fila.',
         });
       } else {
-        toast.success(
+        aviso.ok(
           editingPostId
             ? editando.rascunho
               ? // Escolher a data aqui não agenda, e o seletor "Quando publicar?" faz parecer que sim.
@@ -708,7 +714,7 @@ export function PostComposer({
       onDone?.();
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      setErroDoEnvio(textoDoErro(err));
     } finally {
       setSubmitting(false);
       // No finally, não só no caminho de sucesso: upload que falha no meio deixaria o botão preso
@@ -801,12 +807,14 @@ export function PostComposer({
             items={queue}
             onReorder={setQueue}
             onRemove={(key) => {
+              setErroDaMidia(null);
               setQueue((q) => q.filter((i) => i.key !== key));
               setCropQueue((c) => c.filter((k) => k !== key));
             }}
             onReplace={replaceMedia}
             onCrop={requestCrop}
             onAdd={() => fileRef.current?.click()}
+            onRecusado={setErroDaMidia}
           />
           {/* Com a fila VAZIA não há dica: o tile pontilhado e o "Anexe um arquivo" já dizem o que
               fazer, e uma terceira linha em volta de uma caixa vazia é só ruído. A regra do
@@ -824,6 +832,7 @@ export function PostComposer({
             </p>
           )}
           <ComposerHints hints={hints} field="media" tentou={tentativas > 0} />
+          {erroDaMidia && <InlineAlert role="alert">{erroDaMidia}</InlineAlert>}
         </div>
 
         {/* Capa: só faz sentido com vídeo, e cada rede aceita uma coisa — YouTube e Instagram
@@ -1156,7 +1165,13 @@ export function PostComposer({
           diferente. O rascunho vira `ghost`, disponível sem competir.
           A ordem no DESKTOP é [rascunho] [agendar], com o primário à direita (fim da leitura); no
           mobile o primário sobe pro topo da pilha, onde o polegar chega primeiro. */}
-      <div className="flex flex-col gap-2 border-t px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+      <div className="border-t px-5 py-4">
+      {erroDoEnvio && (
+        <InlineAlert role="alert" className="mb-3">
+          {erroDoEnvio}
+        </InlineAlert>
+      )}
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
         <Button
           size="lg"
           className="order-1 w-full sm:order-none sm:w-auto"
@@ -1184,6 +1199,7 @@ export function PostComposer({
         >
           Salvar como rascunho
         </Button>
+      </div>
       </div>
 
       <SchedulePicker

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { aviso } from '@/lib/aviso';
 import { AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Post, Target } from '@/lib/types';
 import { PLATFORM_COLORS } from '@/lib/platforms';
@@ -67,7 +67,7 @@ export function CalendarView({ posts, onOpen }: { posts: Post[]; onOpen: (s: Dia
       await reload();
       return true;
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      aviso.erro(err);
       return false;
     }
   }
@@ -84,13 +84,8 @@ export function CalendarView({ posts, onOpen }: { posts: Post[]; onOpen: (s: Dia
     const previousIso = post.scheduled_for;
     const ok = await movePost(post, next.toISOString());
     if (!ok) return;
-    toast.success('Post reagendado.', {
-      action: {
-        label: 'Desfazer',
-        onClick: () => {
-          movePost(post, previousIso);
-        },
-      },
+    aviso.ok('Post reagendado.', {
+      acao: { rotulo: 'Desfazer', aoTocar: () => void movePost(post, previousIso) },
     });
   }
 

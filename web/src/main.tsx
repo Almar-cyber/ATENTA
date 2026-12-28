@@ -13,13 +13,16 @@ createRoot(document.getElementById('root')!).render(
     <MotionConfig reducedMotion="user">
       <TooltipProvider>
         <App />
-        {/* O aviso desce o tanto que o iPhone cobre em cima (relógio, ilha). Sem isso, no app e no
-            PWA instalado, ele nascia por baixo da barra de status. Zero em qualquer outra tela. */}
+        {/* EMBAIXO, e um por vez. Em cima ele tapava o que fica preso lá (o @ do perfil, o Desfazer do
+            Planejar, o cabeçalho), que é justamente o que se usa depois de um aviso. As regras de tempo e
+            de troca moram em `lib/aviso.ts`; aqui o `visibleToasts` só garante que uma chamada fora dele
+            não volte a empilhar. Sobe o tanto que a barra de início do iPhone ocupa (zero em outra tela). */}
         <Toaster
           richColors
-          position="top-center"
-          offset={{ top: 'calc(env(safe-area-inset-top) + 24px)' }}
-          mobileOffset={{ top: 'calc(env(safe-area-inset-top) + 16px)' }}
+          position="bottom-center"
+          visibleToasts={1}
+          offset={{ bottom: 'calc(env(safe-area-inset-bottom) + 24px)' }}
+          mobileOffset={{ bottom: 'calc(env(safe-area-inset-bottom) + 16px)' }}
         />
       </TooltipProvider>
     </MotionConfig>

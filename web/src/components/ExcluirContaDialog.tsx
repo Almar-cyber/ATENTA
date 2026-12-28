@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { aviso } from '@/lib/aviso';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -58,7 +58,7 @@ export function ExcluirContaDialog({
     setErro(null);
     try {
       await excluirConta(senha);
-      toast.success('Sua conta foi excluída.');
+      aviso.ok('Sua conta foi excluída.');
       onExcluida();
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Não foi possível excluir a conta.');

@@ -1,6 +1,6 @@
 import { Fragment, useMemo } from 'react';
 import { motion } from 'motion/react';
-import { toast } from 'sonner';
+import { aviso } from '@/lib/aviso';
 import type { Post, Target } from '@/lib/types';
 import { PLATFORM_LABELS, statusMetaDe } from '@/lib/platforms';
 import { fmtDayHeader, dayKey } from '@/lib/format';
@@ -59,10 +59,10 @@ export function ListView({
   async function act(fn: () => Promise<unknown>, ok: string) {
     try {
       await fn();
-      toast.success(ok);
+      aviso.ok(ok);
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      aviso.erro(err);
     }
   }
 

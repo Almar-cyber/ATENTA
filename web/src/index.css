@@ -205,10 +205,30 @@
   scale: 1.06;
   box-shadow: 6px 6px 0 0 var(--brand);
 }
+/* As que não se movem se apagam enquanto uma está na mão: antes de soltar já se vê onde ela não entra. */
+[data-drag-fixa] { transition: opacity var(--arraste-ms) ease-out; }
+[data-arrastando] [data-drag-fixa] { opacity: 0.35; }
+/* Por que ela não entra ali, escrito na peça que está na mão (`motivoDaFixa`), acima do dedo. */
+[data-drag-copia][data-motivo]::after {
+  content: attr(data-motivo);
+  position: absolute;
+  inset: 6px 6px auto;
+  z-index: 1;
+  padding: 4px 6px;
+  border: 2px solid var(--brand);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
 html[data-arrastando],
 html[data-arrastando] * { cursor: grabbing !important; }
 @media (prefers-reduced-motion: reduce) {
   [data-drag-tocando],
   [data-arrastando] [data-drag-key],
+  [data-drag-fixa],
   [data-drag-copia] { transition: none; }
 }

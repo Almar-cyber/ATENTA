@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { BarChart3, CalendarDays, Check, CheckCircle2, CircleFadingPlus, Grid3x3, ImagePlus, LayoutDashboard, Link2, Loader2, LogOut, Menu, Plus, Settings, Smile } from 'lucide-react';
-import { toast } from 'sonner';
+import { aviso } from '@/lib/aviso';
 import { SchedulerProvider, useScheduler } from '@/store';
 import type { View } from '@/store';
 import { PLATFORM_LABELS } from '@/lib/platforms';
@@ -463,11 +463,11 @@ function Dashboard({
       // JSON: não há corpo onde carregar a mensagem. O motivo viaja na query string e a frase mora
       // no cliente. Os dois primeiros acontecem ANTES do consentimento; o resto é a volta dele.
       if (missing) {
-        toast.error(
+        aviso.erro(
           `${err} ainda não está configurado — falta definir o secret ${missing} no Worker (wrangler secret put ${missing}).`
         );
       } else if (reason === 'limite_contas') {
-        toast.error(
+        aviso.erro(
           'Você já conectou o número de contas do plano gratuito. A assinatura que amplia esse limite ainda não está disponível. Estamos liberando o acesso aos poucos.'
         );
       } else {
