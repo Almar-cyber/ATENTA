@@ -337,7 +337,7 @@ export function CollageDialog({
       <DialogContent
         // Fora do quadro não fecha: um toque perdido ao lado não pode jogar fora seis enquadramentos.
         onInteractOutside={(e) => e.preventDefault()}
-        className="flex h-[94dvh] flex-col gap-3 overflow-y-auto sm:h-[min(94dvh,54rem)] sm:max-w-md"
+        className="flex h-[calc(94dvh_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom))] flex-col gap-3 overflow-y-auto sm:h-[min(94dvh,54rem)] sm:max-w-md"
       >
         <DialogHeader className="shrink-0">
           <DialogTitle className="flex items-center gap-2">

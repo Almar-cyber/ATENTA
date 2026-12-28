@@ -1,6 +1,7 @@
 import { TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { conectarRede } from '@/lib/conectar';
 
 // O motivo vem do callback da Meta (`motivoSemInstagram` em src/worker.ts) na query de retorno.
 export type MotivoSemInstagram = 'sem_vinculo' | 'sem_permissao' | 'erro';
@@ -80,7 +81,7 @@ export function InstagramAusenteDialog({
               <Button
                 size="lg"
                 onClick={() => {
-                  window.location.href = '/api/connect/meta';
+                  conectarRede('meta');
                 }}
               >
                 Conectar de novo

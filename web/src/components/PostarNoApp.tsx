@@ -4,8 +4,17 @@ import { Check, Copy, Download, Share } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { marcarPostado } from '@/lib/api';
 import { fmtQuando } from '@/lib/format';
+import {
+  abrirStoryNoInstagram,
+  cabeNoInstagram,
+  compartilharArquivo,
+  instagramDisponivel,
+  noApp,
+  VIDEO_MAX_NO_INSTAGRAM_S,
+} from '@/lib/nativo';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import type { Media, Post, Target } from '@/lib/types';
+import { PlatformIcon } from './PlatformIcon';
 
 /** Um Story do "eu posto no app" que ainda não saiu: é quando este painel aparece. */
 export function esperaPostarNoApp(t: Target): boolean {
@@ -50,6 +59,13 @@ function nomeDoArquivo(m: Media): string {
  * "Compartilhar" só aparece onde ele leva ao Instagram: no celular. No computador a folha do
  * sistema existe, mas não tem o Instagram nela, e um botão que promete o Instagram e abre outra
  * coisa é pior que o "Baixar" honesto.
+ *
+ * **No app de iPhone** o painel muda: "Abrir no Instagram" leva o arquivo direto pro editor de Story
+ * de lá (lib/nativo.ts), que é o que este fluxo sempre quis ser. "Baixar" some, porque um download
+ * dentro do app troca a tela do ATENTA pelo arquivo, sem caminho de volta; quem quer guardar o
+ * arquivo usa o Compartilhar, que tem "Salvar imagem". Também não há download ao abrir: quem baixa
+ * é o lado nativo, na hora do toque, e lá não existe o prazo do gesto que obriga o navegador a
+ * baixar antes.
  */
 export function PostarNoApp({ post, target, onPostado }: { post: Post; target: Target; onPostado: () => void }) {
   const midia = target.media?.[0];
@@ -59,9 +75,22 @@ export function PostarNoApp({ post, target, onPostado }: { post: Post; target: T
 
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [instagramNoAparelho, setInstagramNoAparelho] = useState(false);
+  const [abrindo, setAbrindo] = useState(false);
 
   useEffect(() => {
-    if (!midia) return;
+    if (!noApp) return;
+    let vivo = true;
+    instagramDisponivel().then((sim) => {
+      if (vivo) setInstagramNoAparelho(sim);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!midia || noApp) return;
     let vivo = true;
     setArquivo(null);
     fetch(`/api/media/${midia.id}/bytes`)
@@ -94,6 +123,24 @@ export function PostarNoApp({ post, target, onPostado }: { post: Post; target: T
     }
   }
 
+  async function abrirNoInstagram() {
+    if (!midia) return;
+    setAbrindo(true);
+    const erro = await abrirStoryNoInstagram(midia, nota);
+    setAbrindo(false);
+    if (erro) toast.error(erro);
+  }
+
+  async function compartilharNoApp() {
+    if (!midia) return;
+    const erro = await compartilharArquivo(midia, nomeDoArquivo(midia));
+    if (erro) toast.error(erro);
+  }
+
+  const vaiDireto = noApp && !!midia && instagramNoAparelho && cabeNoInstagram(midia);
+  const videoLongo =
+    noApp && !!midia?.mime_type.startsWith('video/') && (midia.duration_seconds ?? 0) > VIDEO_MAX_NO_INSTAGRAM_S;
+
   async function copiarNota() {
     try {
       await navigator.clipboard.writeText(nota);
@@ -123,12 +170,33 @@ export function PostarNoApp({ post, target, onPostado }: { post: Post; target: T
           {target.status === 'draft'
             ? 'Está em rascunho: o aviso só vem depois de mover pra fila.'
             : devido
-              ? 'Compartilhe no Instagram, ponha a música e as figurinhas lá, e volte pra marcar como postado.'
+              ? noApp
+                ? 'Abra no Instagram, ponha a música e as figurinhas lá, e volte pra marcar como postado.'
+                : 'Compartilhe no Instagram, ponha a música e as figurinhas lá, e volte pra marcar como postado.'
               : `${fmtQuando(post.scheduled_for)} o sino e o Painel avisam. Dá pra adiantar e postar agora.`}
         </p>
       </div>
 
-      {midia && (
+      {midia && noApp && (
+        <div className="flex flex-wrap gap-2">
+          {vaiDireto && (
+            <Button size="sm" disabled={abrindo} onClick={abrirNoInstagram}>
+              <PlatformIcon platform="instagram" className="size-3.5" /> {abrindo ? 'Abrindo…' : 'Abrir no Instagram'}
+            </Button>
+          )}
+          <Button size="sm" variant={vaiDireto ? 'outline' : 'default'} onClick={compartilharNoApp}>
+            <Share className="size-3.5" /> Compartilhar
+          </Button>
+        </div>
+      )}
+      {videoLongo && (
+        <p className="text-xs text-muted-foreground">
+          O Instagram só abre direto no editor vídeo de até {VIDEO_MAX_NO_INSTAGRAM_S}s. Use Compartilhar e escolha o
+          Instagram.
+        </p>
+      )}
+
+      {midia && !noApp && (
         <div className="flex flex-wrap gap-2">
           {podeCompartilhar && (
             <Button size="sm" onClick={compartilhar}>

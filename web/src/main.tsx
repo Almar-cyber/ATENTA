@@ -13,7 +13,14 @@ createRoot(document.getElementById('root')!).render(
     <MotionConfig reducedMotion="user">
       <TooltipProvider>
         <App />
-        <Toaster richColors position="top-center" />
+        {/* O aviso desce o tanto que o iPhone cobre em cima (relógio, ilha). Sem isso, no app e no
+            PWA instalado, ele nascia por baixo da barra de status. Zero em qualquer outra tela. */}
+        <Toaster
+          richColors
+          position="top-center"
+          offset={{ top: 'calc(env(safe-area-inset-top) + 24px)' }}
+          mobileOffset={{ top: 'calc(env(safe-area-inset-top) + 16px)' }}
+        />
       </TooltipProvider>
     </MotionConfig>
   </StrictMode>

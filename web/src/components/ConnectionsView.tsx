@@ -10,6 +10,7 @@ import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ViewHeader } from '@/components/ui/view-header';
 import { PlatformAvatar } from './PlatformAvatar';
+import { conectarRede } from '@/lib/conectar';
 
 const STATUS_PILL: Record<Account['status'], { label: string; cls: string }> = {
   active: { label: 'Conectada', cls: 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-300' },
@@ -27,7 +28,7 @@ const GRADE = 'grid auto-rows-fr gap-4 sm:grid-cols-2 xl:grid-cols-3';
 const PAR_DA_META: Partial<Record<Platform, Platform>> = { instagram: 'facebook', facebook: 'instagram' };
 
 function conectar(platform: Platform): void {
-  window.location.href = `/api/connect/${PAR_DA_META[platform] ? 'meta' : platform}`;
+  conectarRede(PAR_DA_META[platform] ? 'meta' : platform);
 }
 
 function CartaoLinha({

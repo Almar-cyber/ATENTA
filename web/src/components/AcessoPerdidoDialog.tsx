@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useScheduler } from '@/store';
 import { PlatformIcon } from './PlatformIcon';
+import { conectarRede } from '@/lib/conectar';
 
 /**
  * Retorno da Meta em que conectar um perfil derrubou outro.
@@ -47,7 +48,7 @@ export function AcessoPerdidoDialog({ open, onClose }: { open: boolean; onClose:
           <Button
             size="lg"
             onClick={() => {
-              window.location.href = '/api/connect/meta';
+              conectarRede('meta');
             }}
           >
             Conectar de novo

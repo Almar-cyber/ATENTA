@@ -186,6 +186,7 @@ O que dá pra fazer:
   ATENTA, direto em `/app`. Sem rede, mostra uma página "Sem conexão" em vez do erro do navegador.
   O service worker (`web/public/sw.js`) não guarda o site, então cada publicação chega na hora
   também pra quem instalou. No iPhone o app instalado tem login próprio, separado do Safari.
+- **App de iPhone** — em teste, ainda fora da App Store. Ver a seção [App de iPhone](#app-de-iphone).
 
 ### Planejar (a grade do perfil, arrastável)
 
@@ -299,6 +300,53 @@ Upload de mídia grava no R2 e monta o `public_url` a partir de `MEDIA_PUBLIC_BA
 dashboard localmente (`npm run dev`), crie um `.dev.vars` (gitignored) com pelo menos
 `DASHBOARD_PASSWORD=qualquercoisa` e `TOKEN_ENCRYPTION_KEY=...` — o Wrangler carrega esse arquivo
 sozinho como secrets locais, sem precisar de `wrangler secret put`.
+
+## App de iPhone
+
+`web/ios/` é um app de iPhone feito com **Capacitor 9** que **carrega o site publicado**
+(`server.url` em `web/capacitor.config.ts`), em vez de levar uma cópia dele. Duas consequências:
+cada `npm run deploy` atualiza o app também, sem passar pela revisão da Apple; e o login é o mesmo
+cookie de sessão do site. O que ele acrescenta ao site é o que o navegador não alcança, e o site só
+usa isso quando se vê dentro do app (`web/src/lib/nativo.ts`):
+
+- **Abrir no Instagram** — no painel do Story do "eu posto no app", leva a foto (ou o vídeo de até
+  20s) direto pro editor de Story do Instagram, com a nota junto como texto copiado. É o "Sharing to
+  Stories" da Meta: o arquivo vai pela área de transferência e o Instagram é aberto por
+  `instagram-stories://share?source_application=<ID do app da Meta>`. O ID vem do servidor
+  (`GET /api/app`, que lê o `META_APP_ID` do Worker), não fica copiado no app. Sem o Instagram
+  instalado, ou vídeo mais longo, o botão é **Compartilhar** (a folha do sistema).
+- **Aviso na hora do Story** — cada Story do "eu posto no app" na fila vira um aviso marcado no
+  próprio iPhone (notificação local), que toca com o app fechado; tocar abre o painel daquele Story.
+  Uma sequência avisa uma vez. Não passa por servidor nem por conta da Apple, e por isso só fica
+  sabendo de uma mudança de horário feita no computador quando o app abre de novo.
+- **Conectar abre o Safari** — por enquanto: o Google recusa login dentro de app que mostra página, e
+  nas outras redes a volta do consentimento cairia no Safari sem o cookie da conexão. A conta
+  conectada lá aparece no app no recarregar seguinte.
+
+O resto é o site: o lado nativo inteiro é um arquivo (`web/ios/App/App/AtentaNativo.swift`) e a
+casca que o Capacitor gera.
+
+**Compilar não precisa de Mac.** O workflow **App iPhone** (`.github/workflows/ios.yml`) roda nas
+máquinas Mac do GitHub (de graça, porque o repositório é público): compila pro simulador, abre o app
+num iPhone simulado e guarda uma captura da tela em *Artifacts*. Roda sozinho quando algo do app muda.
+Rodado pelo botão com **testflight** marcado, também assina e manda pro TestFlight. Pra isso:
+
+1. No [App Store Connect](https://appstoreconnect.apple.com), **Apps → +** → novo app, com o
+   identificador **`co.atenta.app`** (se ele não aparecer na lista, registre antes em developer.apple.com
+   → Identifiers). Esse identificador fica gravado no app pra sempre.
+2. Em **Usuários e acesso → Integrações → Chaves da API do App Store Connect**, crie uma chave com
+   acesso **Admin** (é o que deixa o Xcode criar sozinho o certificado e o perfil de distribuição) e
+   baixe o `.p8` — ele só pode ser baixado uma vez.
+3. No GitHub, **Settings → Secrets and variables → Actions**, grave `ASC_KEY_ID`, `ASC_ISSUER_ID`,
+   `ASC_KEY_P8` (o conteúdo inteiro do `.p8`) e `APPLE_TEAM_ID` (developer.apple.com → Account →
+   Membership).
+4. **Actions → App iPhone → Run workflow**, com **testflight** marcado. O build aparece no
+   TestFlight alguns minutos depois, quando a Apple termina de processar.
+
+Pra mexer no projeto do Xcode: `npm run app:sync` dentro de `web/` (gera a página "Sem conexão" do
+app em `web/app-shell/` e copia a configuração e os plugins). **O Capacitor 9 exige Node 24**, e é
+essa a versão do workflow. Um arquivo Swift novo precisa entrar também no
+`project.pbxproj` (o projeto não usa as pastas sincronizadas do Xcode).
 
 ## Carrossel e Stories
 

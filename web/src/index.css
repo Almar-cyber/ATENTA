@@ -125,6 +125,18 @@
     --sidebar-ring: oklch(0.8 0.16 82);
 }
 
+/* As bordas do iPhone que o sistema cobre: o relógio e a ilha em cima, a barra de início embaixo,
+   o recorte da câmera de lado quando deitado. Só valem com viewport-fit=cover (index.html); no
+   computador e no Android sem recorte são zero, e nada muda.
+   Vai na raiz de cada tela inteira (o app, a de entrar). O fundo continua indo de borda a borda,
+   que é o que faz a barra de status ter a cor da tela e não uma faixa preta. */
+@utility area-segura {
+  padding-top: env(safe-area-inset-top);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

@@ -26,6 +26,7 @@ import type { EstadoColagem, FotoColagem } from './CollageDialog';
 import { MediaCropDialog } from './MediaCropDialog';
 import { SchedulePicker } from './SchedulePicker';
 import { StoryPreview } from './StoryPreview';
+import { barraDeStatusClara } from '@/lib/nativo';
 
 /**
  * "Story primeiro": tocar em Story abre a GALERIA no mesmo toque, e o que se escolhe já aparece
@@ -92,6 +93,16 @@ export function StoryComposer() {
   const [colagens, setColagens] = useState<Record<string, EstadoColagem>>({});
   // O editor de colagem aberto: `key` do quadro que se edita, ou nulo pra uma colagem nova.
   const [colando, setColando] = useState<{ key: string | null; disponiveis: FotoColagem[] } | null>(null);
+
+  // A tela é preta de ponta a ponta: no app de iPhone, relógio e bateria passam a claros enquanto
+  // ela está aberta, senão somem no fundo. No navegador não faz nada.
+  useEffect(() => {
+    if (!aberto) return;
+    barraDeStatusClara(true);
+    return () => {
+      barraDeStatusClara(false);
+    };
+  }, [aberto]);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const notaRef = useRef<HTMLTextAreaElement>(null);
