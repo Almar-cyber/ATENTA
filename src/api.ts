@@ -13,6 +13,8 @@ import { AtendenteIndisponivel, MAX_PERGUNTA, responder } from './lib/atendente.
 import { buscarExemplos, consumirCota, devolverCota, gerarLegenda, SemIA, TETO_DIARIO } from './lib/legenda.js';
 import { validarAvatar } from './lib/avatar.js';
 import { avisoDeLimite, FREE_LIMITS, limitesValemPara } from './lib/billing.js';
+import { createAuth } from './lib/auth-server.js';
+import { apagarTudoDoDono } from './lib/excluirConta.js';
 import type { Env } from './lib/env.js';
 import type { Account, MediaAsset, Platform, PostTarget } from './lib/types.js';
 
@@ -190,6 +192,9 @@ export async function handleApiRequest(request: Request, url: URL, env: Env, own
   // não uma imagem — ver a migração 0020.
   if (pathname === '/api/profile/avatar' && method === 'PUT') return setProfileAvatar(request, owner, env);
   if (pathname === '/api/profile/avatar' && method === 'DELETE') return removeProfileAvatar(owner, env);
+  // Excluir a conta inteira. POST e não DELETE porque leva a senha no corpo — DELETE com corpo é
+  // descartado por parte dos intermediários.
+  if (pathname === '/api/profile/excluir' && method === 'POST') return excluirConta(request, owner, env);
   // Upload em partes: o navegador fatia o arquivo, então nem o limite de corpo da requisição
   // (100MB no plano free) nem a memória do Worker (128MB) são atingidos por vídeos grandes.
   if (pathname === '/api/media/multipart/start' && method === 'POST') return multipartStart(request, owner, env);
@@ -330,6 +335,64 @@ async function disconnectAccount(accountId: string, owner: string, env: Env): Pr
     .bind(nowIso(), accountId, owner)
     .run();
   return jsonResponse({ ok: true, removida: false, historico_preservado: historico?.n ?? 0 });
+}
+
+/**
+ * POST /api/profile/excluir — apaga a conta de quem está logado, com tudo o que é dela.
+ *
+ * Pede a SENHA de novo, mesmo com a sessão aberta. O better-auth tem um /delete-user pronto, mas
+ * ele aceita apagar sem senha quando a sessão tem menos de um dia ("sessão fresca"): um celular
+ * destravado na mão de outra pessoa, ou um cookie roubado, bastaria pra apagar a conta de alguém e
+ * tudo o que ela agendou, sem volta. Aqui a senha é sempre exigida.
+ *
+ * O freio é o mesmo do login (LOGIN_LIMITE, por IP): conferir a senha aqui é tão útil pra força
+ * bruta quanto conferir na tela de entrar, e quem tem a sessão de alguém descobriria a senha dela —
+ * que costuma valer noutros sites.
+ *
+ * O cookie de sessão sai na resposta. Mesmo sem isso ele já não valeria (as sessões são apagadas
+ * junto com o cadastro), mas ficaria no navegador apontando pra uma conta que não existe.
+ */
+async function excluirConta(request: Request, owner: string, env: Env): Promise<Response> {
+  let body: { senha?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: 'JSON inválido' }, 400);
+  }
+  const senha = typeof body.senha === 'string' ? body.senha : '';
+  if (!senha) return jsonResponse({ error: 'Digite a sua senha para confirmar.' }, 400);
+
+  if (env.LOGIN_LIMITE) {
+    const ip = request.headers.get('CF-Connecting-IP') ?? 'sem-ip';
+    const { success } = await env.LOGIN_LIMITE.limit({ key: `auth:${ip}` });
+    if (!success) return jsonResponse({ error: 'Muitas tentativas seguidas. Espere um minuto e tente de novo.' }, 429);
+  }
+
+  const auth = await createAuth(request, env).$context;
+  const credencial = (await auth.internalAdapter.findAccounts(owner)).find(
+    (a) => a.providerId === 'credential' && a.password
+  );
+  // Hoje toda conta tem senha (o único jeito de entrar é e-mail e senha). Quando entrar o Login com
+  // Google, quem só tem ele vai cair aqui — e vai precisar de outra confirmação, não de uma senha
+  // que nunca criou.
+  if (!credencial?.password) return jsonResponse({ error: 'Esta conta não tem senha para confirmar.' }, 400);
+  if (!(await auth.password.verify({ hash: credencial.password, password: senha }))) {
+    return jsonResponse({ error: 'Senha incorreta.' }, 400);
+  }
+
+  const usuario = await env.DB.prepare(`select email from "user" where id = ?`).bind(owner).first<{ email: string }>();
+  if (!usuario) return jsonResponse({ error: 'conta não encontrada' }, 404);
+
+  await apagarTudoDoDono(owner, usuario.email, env);
+
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  for (const cookie of [auth.authCookies.sessionToken, auth.authCookies.dontRememberToken]) {
+    headers.append(
+      'Set-Cookie',
+      `${cookie.name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${cookie.attributes.secure ? '; Secure' : ''}`
+    );
+  }
+  return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
 }
 
 /**
