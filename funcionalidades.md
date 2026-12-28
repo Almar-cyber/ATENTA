@@ -210,6 +210,44 @@ e, adiante, 2FA.
 | ~~Comentário de post novo nunca era lido~~ | `stepCollectComments` em `src/worker.ts` | ✅ corrigido em 11/12/2026 — a migração 0016 marcou os publicados de então como "devidos agora" e deixou o post NOVO nascer com `next_comments_at` nulo, que o próprio comentário dela descreve como "entra na fila". Mas a consulta exigia `is not null`, e nada preenchia a coluna na publicação: desde 04/08/2026 nenhum post publicado (nem importado) teve comentário lido, e "Quem comenta com você" parou naquele dia. Nulo agora é "devido agora", como já era pra métrica. Regressão em `test/feed-sync.test.ts`; em produção, o primeiro post novo depois do deploy (13/12/2026) teve os comentários lidos no mesmo minuto |
 | ~~Post importado contava no teto do plano gratuito~~ | `postsNoMes` em `src/api.ts` | ✅ corrigido em 11/12/2026 — o teto contava toda linha de `scheduled_posts` do mês, e a importação de histórico grava até centenas de uma vez: quem importava ficava sem poder agendar até virar o mês. Com a varredura automática ficaria pior (todo post feito no app contaria). Importado (`options.imported`) não conta mais. Regressão em `test/limites.test.ts` |
 
+### 6.6 Épicos pra decidir
+
+Trabalho grande que depende de uma decisão antes de virar código.
+
+**Plano grátis, limites e assinatura** — adiado em 28/12/2026. Nada muda no app nem na landing até a
+decisão.
+
+Como está hoje:
+
+| O que a landing diz do grátis | O que o app faz |
+| --- | --- |
+| 1 conta conectada | barra a segunda **rede**, não a segunda conta. Quem tem um Instagram conecta quantos Instagrams e Páginas quiser, porque o `/api/connect` não distingue reconectar de somar. E Instagram e Página, que entram juntos, aparecem como 2 contas |
+| 5 posts por mês | aplica (`POST /api/posts`) |
+| 30 dias de métricas | não aplica: `metricsHistoryDays` existe em `src/lib/billing.ts` e ninguém lê |
+| pilares e "quem comenta com você" só no Pro | libera pra todo mundo |
+
+Os limites só valem pra conta criada desde 13/08/2026 (`LIMITES_DESDE`).
+
+O que decidir, nesta ordem (uma resposta muda a seguinte):
+
+1. **O que o limite conta**: conta, rede ou marca. Sugestão em aberto: **uma marca**, que é um Instagram e
+   a Página do Facebook ligada a ele. Assim o par da Meta, que não dá pra conectar separado, não gasta
+   duas vagas. Falta dizer o que é uma marca pra quem só tem TikTok ou YouTube.
+2. **Quem já passou do limite novo**: mantém o que tem, ou escolhe o que fica.
+3. **O que fica só no Pro**, já que hoje métricas, pilares e comentários estão liberados. E o espaço pra
+   arquivos: são 5 GB pra todo mundo, e a landing anuncia 20 GB no Pro.
+4. **Quando abrir a assinatura**, com que meio de pagamento, e se o teste de 7 dias volta.
+
+O que entra depois da decisão:
+
+- a mesma regra escrita na landing, em Conexões e no Painel, e aplicada no `/api/connect`;
+- uma tela com o plano, o uso do mês e o que acontece no limite;
+- ao bater no limite, o que se ganha e quanto custa, sem perder o rascunho;
+- a cobrança em si (§6.3).
+
+Pronto quando: uma pessoa nova sabe dizer, só lendo a tela, quantas contas pode conectar de graça e o
+que acontece quando tenta passar disso.
+
 ---
 
 ## 7. O que eu conferiria primeiro
@@ -218,8 +256,7 @@ Em ordem de risco, não de esforço:
 
 1. **Cobrança.** Continua não existindo. Desde 28/12/2026 a landing não oferece mais o que não há: saíram
    "Mais escolhido" e "Testar 7 dias grátis", e o Pro mostra o preço dizendo que a assinatura ainda não
-   abriu. Falta decidir a regra do gratuito e escrevê-la igual nos dois lugares: a landing diz "1 conta
-   conectada", e o app deixa conectar outras contas da mesma rede, porque reconectar não conta.
+   abriu. A regra do gratuito ainda não é a mesma na landing e no app; a decisão foi adiada e está em §6.6.
 2. **Pinterest sem credencial.** A rede aparece em Conexões dizendo que ainda não dá para conectar, e a
    landing a anuncia como as outras.
 3. **Acesso do revisor.** Sem isso, o material do App Review não chega a ser avaliado.
