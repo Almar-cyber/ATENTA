@@ -1,13 +1,16 @@
 import { useMemo, useRef, useState } from 'react';
 import { aviso } from '@/lib/aviso';
 import { AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
-import type { Post, Target } from '@/lib/types';
+import type { Post } from '@/lib/types';
 import { PLATFORM_COLORS } from '@/lib/platforms';
 import { dayKey } from '@/lib/format';
 import { requestPrefillDate } from '@/lib/composer-bus';
 import { updatePost } from '@/lib/api';
+import { diaDeEntrada, horaSugerida, quadrosDoMes, type Entrada } from '@/lib/calendario';
+import { useMediaQuery } from '@/lib/useMediaQuery';
 import { useScheduler } from '@/store';
 import { Button } from '@/components/ui/button';
+import { MesNoCelular } from './MesNoCelular';
 import { PlatformIcon } from './PlatformIcon';
 import { PostHoverCard } from './PostHoverCard';
 import type { DialogSelection } from './PostDialog';
@@ -15,20 +18,20 @@ import type { DialogSelection } from './PostDialog';
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
-interface Entry {
-  post: Post;
-  target: Target;
-}
-
 export function CalendarView({ posts, onOpen }: { posts: Post[]; onOpen: (s: DialogSelection) => void }) {
   const { reload } = useScheduler();
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth());
+  // O corte é o da navegação (lg): abaixo dele não há mouse pra arrastar chip nem pra passar por cima.
+  const largo = useMediaQuery('(min-width: 1024px)');
+  // O dia tocado no celular. `null` é "o de entrada do mês", calculado na hora: num mês ainda sem posts
+  // carregados ele mudaria assim que chegassem.
+  const [diaTocado, setDiaTocado] = useState<number | null>(null);
   const dragId = useRef<string | null>(null);
 
   const byDay = useMemo(() => {
-    const map = new Map<string, Entry[]>();
+    const map = new Map<string, Entrada[]>();
     for (const post of posts) {
       const k = dayKey(new Date(post.scheduled_for));
       for (const target of post.targets) {
@@ -37,15 +40,14 @@ export function CalendarView({ posts, onOpen }: { posts: Post[]; onOpen: (s: Dia
         map.set(k, list);
       }
     }
+    for (const lista of map.values()) lista.sort((a, b) => a.post.scheduled_for.localeCompare(b.post.scheduled_for));
     return map;
   }, [posts]);
+  const entradasDo = (dia: number) => byDay.get(dayKey(new Date(year, month, dia))) ?? [];
 
   const postsById = useMemo(() => new Map(posts.map((p) => [p.id, p])), [posts]);
 
-  const first = new Date(year, month, 1);
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const lead = first.getDay();
-  const cells: (number | null)[] = [...Array(lead).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
+  const cells = quadrosDoMes(year, month);
 
   function shift(delta: number) {
     let m = month + delta;
@@ -59,6 +61,13 @@ export function CalendarView({ posts, onOpen }: { posts: Post[]; onOpen: (s: Dia
     }
     setMonth(m);
     setYear(y);
+    setDiaTocado(null);
+  }
+
+  function irParaHoje() {
+    setYear(now.getFullYear());
+    setMonth(now.getMonth());
+    setDiaTocado(null);
   }
 
   async function movePost(post: Post, newIso: string): Promise<boolean> {
@@ -89,33 +98,63 @@ export function CalendarView({ posts, onOpen }: { posts: Post[]; onOpen: (s: Dia
     });
   }
 
+  const nomeDoMes = `${MONTHS[month]} de ${year}`;
+  const anterior = (
+    <Button size="icon" variant="outline" className="size-8" aria-label="Mês anterior" onClick={() => shift(-1)}>
+      <ChevronLeft className="size-4" />
+    </Button>
+  );
+  const proximo = (
+    <Button size="icon" variant="outline" className="size-8" aria-label="Próximo mês" onClick={() => shift(1)}>
+      <ChevronRight className="size-4" />
+    </Button>
+  );
+  const hoje = (
+    <Button size="default" variant="outline" onClick={irParaHoje}>
+      Hoje
+    </Button>
+  );
+
+  if (!largo) {
+    return (
+      <div className="flex h-full flex-col">
+        {/* As setas no canto, sempre no mesmo lugar: ao lado do nome elas andavam a cada mês, porque
+            "Maio" e "Fevereiro" não têm a mesma largura. */}
+        <div className="mb-3 flex shrink-0 items-center gap-2 pr-1">
+          <h3 className="min-w-0 flex-1 truncate text-sm font-semibold min-[360px]:text-base">
+            {MONTHS[month]} <span className="text-muted-foreground">{year}</span>
+          </h3>
+          {anterior}
+          {hoje}
+          {proximo}
+        </div>
+        <div className="min-h-0 flex-1">
+          <MesNoCelular
+            ano={year}
+            mes={month}
+            dia={diaTocado ?? diaDeEntrada(year, month, now, (d) => entradasDo(d).length > 0)}
+            onDia={setDiaTocado}
+            entradasDo={entradasDo}
+            onOpen={onOpen}
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full flex-col">
       <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2">
-        <Button size="icon" variant="outline" className="size-8" onClick={() => shift(-1)}>
-          <ChevronLeft className="size-4" />
-        </Button>
-        <span className="min-w-0 whitespace-nowrap text-sm font-semibold sm:min-w-40">
-          {MONTHS[month]} de {year}
-        </span>
-        <Button size="icon" variant="outline" className="size-8" onClick={() => shift(1)}>
-          <ChevronRight className="size-4" />
-        </Button>
-        <Button
-          size="default"
-          variant="outline"
-          onClick={() => {
-            setYear(now.getFullYear());
-            setMonth(now.getMonth());
-          }}
-        >
-          Hoje
-        </Button>
+        {anterior}
+        <span className="min-w-40 whitespace-nowrap text-center text-sm font-semibold">{nomeDoMes}</span>
+        {proximo}
+        {hoje}
       </div>
 
-      {/* Só a grade rola; a nav acima fica fixa. Os nomes dos dias grudam no topo do scroll. */}
+      {/* Só a grade rola; a nav acima fica fixa. Os nomes dos dias grudam no topo do scroll. As semanas
+          dividem a altura que sobra, então o mês inteiro cabe sem rolar numa tela comum. */}
       <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="grid grid-cols-7 gap-1.5">
+      <div className="grid min-h-full grid-cols-7 grid-rows-[auto] gap-1.5 [grid-auto-rows:minmax(6rem,1fr)]">
         {WEEKDAYS.map((w) => (
           <div key={w} className="sticky top-0 z-10 bg-card pb-1 text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             {w}
@@ -125,17 +164,19 @@ export function CalendarView({ posts, onOpen }: { posts: Post[]; onOpen: (s: Dia
           if (day === null) return <div key={`b${i}`} />;
           const date = new Date(year, month, day);
           const isToday = date.toDateString() === now.toDateString();
-          const entries = byDay.get(dayKey(date)) ?? [];
-          const local = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}T09:00`;
+          const entries = entradasDo(day);
+          const local = horaSugerida(date, now);
           return (
             <button
               key={day}
-              onClick={() => requestPrefillDate(local)}
+              onClick={() => local && requestPrefillDate(local)}
               onDragOver={(e) => e.preventDefault()}
               onDrop={() => handleDrop(day)}
-              className={`min-h-24 rounded-xl border p-1.5 text-left transition-colors hover:border-primary ${isToday ? 'border-primary/40 bg-primary/10' : ''}`}
+              className={`flex min-w-0 flex-col items-stretch justify-start rounded-xl border p-1.5 text-left transition-colors ${local ? 'hover:border-brand' : 'cursor-default'}`}
             >
-              <div className="mb-1 text-xs font-semibold">{day}</div>
+              {/* `flex-col` no botão: um <button> centraliza o conteúdo na vertical, e o número descia pro
+                  meio do quadrado. */}
+              <span className={`mb-1 grid size-6 place-items-center rounded-full text-xs font-semibold ${isToday ? 'bg-primary text-primary-foreground' : ''}`}>{day}</span>
               {entries.slice(0, 3).map(({ post, target }) => {
                 const failed = target.status === 'failed' || target.status === 'ambiguous';
                 const movable = target.status === 'draft' || target.status === 'queued';

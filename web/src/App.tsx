@@ -504,7 +504,8 @@ function Dashboard({
         ) : (
         <section className="flex h-full flex-col rounded-2xl bg-card p-3 border-2 border-brand shadow-[4px_4px_0_0_var(--brand)] sm:p-5">
           <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-3">
-            <h2 className="text-base font-semibold">Posts agendados</h2>
+            {/* No celular a barra de baixo já diz "Agenda", e a linha do título custava um dos dias da grade. */}
+            <h2 className="text-base font-semibold max-sm:sr-only">Posts agendados</h2>
             {/* Abas à esquerda, Filtros à direita. No mobile a fileira ocupa a largura toda e o
                 Filtros vai pro canto (ml-auto); no desktop fica compacto. */}
             <div className="flex w-full items-center gap-2 sm:w-auto">

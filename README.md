@@ -166,11 +166,12 @@ O que dá pra fazer:
   de detalhe de qualquer post agendado ("Como vai ficar").
 - **Consultar** — a **Agenda** tem três visões, alternáveis por aba (inspirado no calendário
   editorial de ferramentas como mLabs/Buffer/Later): **lista** agrupada por dia, com thumbnail real
-  da mídia; uma **semana** de horas × dias; e um **calendário mensal** com um chip por post em cada
-  dia (cor da borda = plataforma; passar o mouse abre um cartão com a thumbnail, a legenda, a conta
-  e o status). O status aparece na própria peça, não só na coluna de badge: borda tracejada =
-  rascunho, ⚠ + fundo vermelho = falhou. Clicar num chip abre o detalhe; clicar num dia vazio já
-  pré-preenche a data no formulário. Filtros por status, plataforma e conta. Atualiza sozinho a cada
+  da mídia; uma **semana** de horas × dias; e um **calendário mensal**. No computador ele tem um chip
+  por post em cada dia (cor da borda = plataforma; passar o mouse abre um cartão com a thumbnail, a
+  legenda, a conta e o status); no celular, o mês inteiro cabe na tela, com a foto do post dentro do dia,
+  e tocar num dia lista embaixo o que ele tem. O status aparece na própria peça, não só na coluna de badge: borda tracejada =
+  rascunho, ⚠ + fundo vermelho = falhou. Clicar num chip abre o detalhe; clicar num dia vazio
+  (no celular, o **Criar** do dia) já pré-preenche a data no formulário. Filtros por status, plataforma e conta. Atualiza sozinho a cada
   60s (só com a aba visível; ao voltar pra aba, atualiza na hora).
 - **Alerta no topo** — barra vermelha quando algum post falhou ou alguma conta precisa
   reautenticar; clicar nela filtra a lista pelas falhas. Compensa em parte a falta de e-mail
