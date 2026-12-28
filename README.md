@@ -346,7 +346,9 @@ Rodado pelo botão com **testflight** marcado, também assina e manda pro TestFl
 Pra mexer no projeto do Xcode: `npm run app:sync` dentro de `web/` (gera a página "Sem conexão" do
 app em `web/app-shell/` e copia a configuração e os plugins). **O Capacitor 9 exige Node 24**, e é
 essa a versão do workflow. Um arquivo Swift novo precisa entrar também no
-`project.pbxproj` (o projeto não usa as pastas sincronizadas do Xcode).
+`project.pbxproj` (o projeto não usa as pastas sincronizadas do Xcode). E o caminho inicial
+(`server.appStartPath`) precisa existir como pasta no `webDir`, mesmo o app abrindo o site da
+internet: sem ela o Capacitor encerra o app ao abrir. O `scripts/app-shell.mjs` cria essa pasta.
 
 ## Carrossel e Stories
 
