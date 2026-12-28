@@ -967,23 +967,55 @@ async function handleOAuthCallback(platform: OAuthCallbackPlatform, request: Req
 
   // Sem isto, qualquer exceção aqui vira a página "Error 1101 — Worker threw exception" da
   // Cloudflare, que não diz nada e ainda por cima aparece DEPOIS do consentimento, quando a pessoa
-  // já autorizou. Devolve o motivo.
+  // já autorizou.
+  let res: Response;
   try {
-    if (platform === 'linkedin') return await handleLinkedinCallback(code, request, url, env);
-    if (platform === 'meta') return await handleMetaCallback(code, request, url, env);
-    if (platform === 'pinterest') return await handlePinterestCallback(code, request, url, env);
-    if (platform === 'tiktok') return await handleTiktokCallback(code, request, url, env);
-    if (platform === 'youtube') return await handleYoutubeCallback(code, request, url, env);
+    res = await CALLBACKS[platform](code, request, url, env);
   } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
-    console.error(`oauth callback ${platform} falhou:`, detail);
-    return new Response(`Falha ao conectar ${platform}: ${detail}`, {
-      status: 500,
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-    });
+    console.error(`oauth callback ${platform} falhou:`, err instanceof Error ? err.message : String(err));
+    return falhaRedirect(url, platform, 'falhou');
   }
+  if (res.status < 400) return res;
 
-  return new Response(`${platform} OAuth callback not implemented yet — see phased roadmap`, { status: 501 });
+  // DEPOIS DE AUTORIZAR, NADA TERMINA NUMA PÁGINA EM BRANCO. O texto do erro (resposta crua da
+  // plataforma, mensagem do banco) vai pro log; quem estava conectando volta pro app, que explica em
+  // português e oferece tentar de novo. Já aconteceu de "UNIQUE constraint failed: accounts…" ser a
+  // última coisa que a pessoa via, sem botão nenhum.
+  console.error(`oauth callback ${platform} recusado (${res.status}):`, await res.text());
+  return falhaRedirect(url, platform, res.headers.get(MOTIVO_HEADER) ?? (res.status >= 500 ? 'rede' : 'sessao'));
+}
+
+const CALLBACKS: Record<
+  OAuthCallbackPlatform,
+  (code: string, request: Request, url: URL, env: Env) => Promise<Response>
+> = {
+  linkedin: handleLinkedinCallback,
+  meta: handleMetaCallback,
+  pinterest: handlePinterestCallback,
+  tiktok: handleTiktokCallback,
+  youtube: handleYoutubeCallback,
+};
+
+// Como um handler de callback diz QUAL recusa foi, quando o status não basta. Só circula aqui dentro:
+// a resposta que o carrega é trocada pelo redirect antes de sair do Worker.
+const MOTIVO_HEADER = 'X-Motivo-Conexao';
+
+/**
+ * Volta pro app com o motivo, no mesmo esquema do `reason=limite_contas`: a frase mora no cliente
+ * (`ConexaoFalhouDialog.tsx`) porque um redirect não tem corpo onde carregá-la.
+ *
+ * - `rede`: a plataforma recusou a troca do código ou a leitura da conta.
+ * - `sessao`: o `state` não confere (cookie vencido, outra aba, fluxo antigo).
+ * - `sem_pagina`: autorizou, mas não liberou Página nenhuma na tela do Facebook.
+ * - `google_revogar`: o Google só manda o refresh_token na primeira autorização.
+ * - `falhou`: erro nosso.
+ */
+function falhaRedirect(url: URL, platform: string, motivo: string): Response {
+  const query = new URLSearchParams({ connect_error: platform, reason: motivo });
+  return new Response(null, {
+    status: 302,
+    headers: { Location: `${url.origin}/app?${query.toString()}`, 'Set-Cookie': clearStateCookie() },
+  });
 }
 
 // Valida o `state`. Fluxo pelo navegador (endpoint /api/connect) manda `{ n: nonce }` e um cookie
@@ -1137,7 +1169,7 @@ async function handleMetaCallback(code: string, request: Request, url: URL, env:
       'O Facebook não liberou nenhuma Página para o ATENTA!. Refaça a conexão e, na tela do ' +
         'Facebook, MARQUE as Páginas que você quer usar — elas vêm desmarcadas por padrão. ' +
         `(permissões concedidas: ${escopos ?? 'não foi possível ler'})`,
-      { status: 400 }
+      { status: 400, headers: { [MOTIVO_HEADER]: 'sem_pagina' } }
     );
   }
 
@@ -1229,7 +1261,7 @@ function motivoSemInstagram(scope: string | null, buscaFalhou: boolean): 'sem_pe
   return 'sem_vinculo';
 }
 
-// Chaveia por (platform, external_account_id) — várias contas por rede convivem, mas reconectar a
+// Chaveia por (dono, platform, external_account_id) — várias contas por rede convivem, mas reconectar a
 // MESMA conta (mesmo external id) atualiza a linha em vez de duplicar. `access_token_expires_at`
 // entra aqui em vez de um UPDATE separado por plataforma (que não servia mais no mundo multi-conta).
 /**
@@ -1450,7 +1482,7 @@ async function handleYoutubeCallback(code: string, request: Request, url: URL, e
   if (!tokenJson.refresh_token) {
     return new Response(
       'O Google não devolveu refresh_token. Revogue o acesso em https://myaccount.google.com/permissions e conecte de novo.',
-      { status: 400 }
+      { status: 400, headers: { [MOTIVO_HEADER]: 'google_revogar' } }
     );
   }
 

@@ -34,6 +34,7 @@ import { FilterMenu } from '@/components/FilterMenu';
 import { PostDialog } from '@/components/PostDialog';
 import { InstagramAusenteDialog, lerMotivoSemInstagram, type MotivoSemInstagram } from '@/components/InstagramAusenteDialog';
 import { AcessoPerdidoDialog } from '@/components/AcessoPerdidoDialog';
+import { ConexaoFalhouDialog, type ConexaoFalhou } from '@/components/ConexaoFalhouDialog';
 import { AuthView } from '@/components/AuthView';
 import { useSession, signOut, type SessionUser } from '@/lib/auth';
 import { AvatarUsuario } from '@/components/AvatarUsuario';
@@ -373,6 +374,7 @@ function Dashboard({
   const [justConnected, setJustConnected] = useState(false);
   const [instagramAusente, setInstagramAusente] = useState<MotivoSemInstagram | null>(null);
   const [acessoPerdido, setAcessoPerdido] = useState(false);
+  const [conexaoFalhou, setConexaoFalhou] = useState<ConexaoFalhou | null>(null);
 
   const openComposer = useCallback(() => setComposerOpen(true), []);
   const closeComposer = useCallback(() => setComposerOpen(false), []);
@@ -406,16 +408,22 @@ function Dashboard({
       setScreen('connections');
       const reason = params.get('reason');
       const missing = reason?.startsWith('missing_') ? reason.slice('missing_'.length) : null;
-      toast.error(
-        missing
-          ? `${err} ainda não está configurado — falta definir o secret ${missing} no Worker (wrangler secret put ${missing}).`
-          : // O texto do limite vem daqui e não do servidor porque a resposta é um REDIRECT 302 pro
-            // app, não um JSON: não há corpo onde carregar a mensagem. O motivo viaja no query
-            // string e a frase mora no cliente.
-            reason === 'limite_contas'
-            ? 'Você já conectou o número de contas do plano gratuito. A assinatura que amplia esse limite ainda não está disponível. Estamos liberando o acesso aos poucos.'
-            : 'Não foi possível conectar a conta. Tente de novo.'
-      );
+      // O texto vem daqui e não do servidor porque a resposta é um REDIRECT 302 pro app, não um
+      // JSON: não há corpo onde carregar a mensagem. O motivo viaja na query string e a frase mora
+      // no cliente. Os dois primeiros acontecem ANTES do consentimento; o resto é a volta dele.
+      if (missing) {
+        toast.error(
+          `${err} ainda não está configurado — falta definir o secret ${missing} no Worker (wrangler secret put ${missing}).`
+        );
+      } else if (reason === 'limite_contas') {
+        toast.error(
+          'Você já conectou o número de contas do plano gratuito. A assinatura que amplia esse limite ainda não está disponível. Estamos liberando o acesso aos poucos.'
+        );
+      } else {
+        setConexaoFalhou({ rede: err, motivo: reason });
+        // Pode ter entrado parte: na Meta, uma Página é gravada antes de a seguinte falhar.
+        reload().catch(() => {});
+      }
     }
     if (connected || err) {
       // Sempre '/app', não `window.location.pathname`. Usar o pathname recebido só reproduzia o
@@ -587,6 +595,8 @@ function Dashboard({
       <InstagramAusenteDialog motivo={instagramAusente} onClose={() => setInstagramAusente(null)} />
 
       <AcessoPerdidoDialog open={acessoPerdido} onClose={() => setAcessoPerdido(false)} />
+
+      <ConexaoFalhouDialog falha={conexaoFalhou} onClose={() => setConexaoFalhou(null)} />
 
       <PostDialog selection={selection} onClose={() => setSelection(null)} onTrocar={setSelection} />
     </div>

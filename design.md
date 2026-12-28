@@ -34,14 +34,14 @@ scheduled_posts ─┘                                          ↑
 
 | Tabela | Papel |
 | --- | --- |
-| `accounts` | uma conta conectada. `unique(platform, external_account_id)` — várias contas por rede (migração 0002) |
+| `accounts` | uma conta conectada. Única por `(owner_id, platform, external_account_id)` — várias contas por rede (migração 0002), e a mesma conta pode estar em dois logins, cada um com seu token, seus posts e suas métricas (0022) |
 | `scheduled_posts` | a **peça**: título, legenda canônica, `scheduled_for`. (Chamava-se "a ideia" aqui — o nome foi liberado quando `grid_previews` passou a ser a ideia de verdade, a que ainda não tem data) |
 | `post_targets` | a **saída** numa conta. Tem o status, o formato, o erro, o id externo. É a unidade real de publicação |
 | `post_target_media` | ordem dos arquivos daquele destino (`position` = ordem no carrossel) |
 | `media_assets` | arquivo no R2 + `public_url`, mime, dimensões, duração |
 | `tags` | um **pilar de conteúdo** ("bastidores", "viagem"). Tabela própria, com índice único normalizado por dono — é o que faz o Insights agrupar por assunto sem partir a amostra em "Viagem"/"viagem" (migração 0014) |
 | `grid_previews` | uma **ideia**: um post que ainda não tem data. Texto e/ou imagem, uma posição na grade, nenhum horário de publicação — o poller nunca a enxerga (migrações 0003 e 0013) |
-| `post_comments` | log bruto de comentário lido no Instagram (id da rede como PK — dedup de graça). "Quem comenta com você" é sempre um `group by` na hora de ler, nunca um contador gravado (migração 0015). Cadência própria (`post_targets.next_comments_at`, migração 0016), sem horizonte — ao contrário da de métrica, que congela depois de 60 dias |
+| `post_comments` | log bruto de comentário lido no Instagram (conta + id da rede como PK — dedup de graça). "Quem comenta com você" é sempre um `group by` na hora de ler, nunca um contador gravado (migração 0015). Cadência própria (`post_targets.next_comments_at`, migração 0016), sem horizonte — ao contrário da de métrica, que congela depois de 60 dias |
 
 **Um post, N destinos.** A legenda vive em `scheduled_posts.body`; cada destino pode divergir via
 `post_targets.caption_override`. A **mídia** diverge do mesmo jeito: `post_target_media` sempre foi

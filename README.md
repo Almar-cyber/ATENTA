@@ -45,6 +45,7 @@ wrangler d1 execute social-scheduler --remote --file=migrations/0013_ideas.sql  
 wrangler d1 execute social-scheduler --remote --file=migrations/0014_tags.sql           # pilares de conteúdo
 wrangler d1 execute social-scheduler --remote --file=migrations/0018_ai_usage.sql       # teto diário da legenda por IA
 wrangler d1 execute social-scheduler --remote --file=migrations/0019_media_uploads.sql  # dono de cada upload em partes
+wrangler d1 execute social-scheduler --remote --file=migrations/0022_conta_por_dono.sql  # mesma conta de rede em dois logins
 wrangler r2 bucket create social-scheduler-media
 wrangler secret put TOKEN_ENCRYPTION_KEY     # valor: `openssl rand -base64 32`
 npm run deploy                               # builda o front (web/ → dist/) e faz wrangler deploy
@@ -65,7 +66,8 @@ conta sem dono é invisível pra todo mundo (toda consulta filtra por `owner_id`
 o poller publicando por um fantasma. O callback agora recusa conexão sem dono no `state`.
 
 - **Múltiplas contas por rede** (ex.: dois Instagrams): a migração `0002_accounts_multi.sql` troca o
-  `unique(platform)` por `unique(platform, external_account_id)` — **já aplicada no remoto**. Na Meta,
+  `unique(platform)` por `unique(platform, external_account_id)` — **já aplicada no remoto** —, e a `0022`
+  leva a unicidade pra dentro de cada login: a mesma conta pode estar em dois (agência e cliente). Na Meta,
   conecta todas as contas que você autorizar no consentimento; na hora de postar, você escolhe em qual
   conta no compositor.
   Nota pra quem for reaplicar em outro banco: ela dropa e recria `post_targets`/`post_target_media`
