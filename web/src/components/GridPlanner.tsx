@@ -45,9 +45,13 @@ const HOUR_MS = 3_600_000;
 export function GridPlanner({
   onOpen,
   onOpenConnections,
+  onAgenda,
+  onInsights,
 }: {
   onOpen: (s: DialogSelection) => void;
   onOpenConnections: () => void;
+  onAgenda: () => void;
+  onInsights: () => void;
 }) {
   const { reload, accounts, posts: postsDoStore, loading, erro } = useScheduler();
 
@@ -221,7 +225,7 @@ export function GridPlanner({
         });
       }
       await refreshPreviews();
-      // No celular o "Adicionar arte" aparece com qualquer aba aberta: mostra onde a arte foi parar.
+      // Dá pra pôr foto com qualquer aba aberta (o ícone é na barra do topo): mostra onde ela foi parar.
       setAba('grade');
       toast.success(accepted.length > 1 ? `${accepted.length} ideias na grade.` : 'Ideia na grade.');
     } catch (err) {
@@ -573,6 +577,21 @@ export function GridPlanner({
               <span className="truncate px-2 text-base font-bold">{profile?.username ?? igAccount.display_name}</span>
             )}
             <div className="ml-auto flex shrink-0 items-center">
+              {/* Pôr uma foto na grade fica SEMPRE à mão, e na barra que não rola: o quadrado da próxima
+                  peça só existe quando nada está planejado, e o do fim fica embaixo do perfil inteiro. Sem
+                  conta, quem faz isso é o botão do `PerfilSemConta`. */}
+              {igAccount && (
+                <Button
+                  size="icon-lg"
+                  variant="ghost"
+                  disabled={adding}
+                  aria-label="Pôr foto ou vídeo na grade"
+                  title="Pôr foto ou vídeo na grade"
+                  onClick={() => fileRef.current?.click()}
+                >
+                  {adding ? <Loader2 className="size-5 animate-spin" /> : <ImagePlus className="size-5" />}
+                </Button>
+              )}
               <Button
                 size="icon-lg"
                 variant="ghost"
@@ -610,8 +629,8 @@ export function GridPlanner({
             <InstagramProfileHeader
               account={igAccount}
               profile={profile}
-              adding={adding}
-              onAddArt={() => fileRef.current?.click()}
+              onAgenda={onAgenda}
+              onInsights={onInsights}
               onCriar={criar}
               anel={anel}
               onAbrirStory={(q) => onOpen({ post: q.post, target: q.target })}

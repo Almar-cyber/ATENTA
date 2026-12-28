@@ -590,7 +590,12 @@ function Dashboard({
             onSignedOut={onSignedOut}
           />
         ) : screen === 'planner' ? (
-          <GridPlanner onOpen={setSelection} onOpenConnections={() => setScreen('connections')} />
+          <GridPlanner
+            onOpen={setSelection}
+            onOpenConnections={() => setScreen('connections')}
+            onAgenda={() => setScreen('scheduler')}
+            onInsights={() => setScreen('insights')}
+          />
         ) : screen === 'insights' ? (
           <InsightsView onOpenConnections={() => setScreen('connections')} />
         ) : (

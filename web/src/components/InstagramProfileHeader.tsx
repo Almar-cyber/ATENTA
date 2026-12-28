@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { CircleFadingPlus, Clapperboard, ExternalLink, Grid3x3, ImagePlus, Loader2, Plus } from 'lucide-react';
+import { BarChart3, CalendarDays, CircleFadingPlus, Clapperboard, Grid3x3, Plus } from 'lucide-react';
 import type { Account } from '@/lib/types';
 import type { FeedProfile } from '@/lib/api';
 import { PLATFORM_COLORS } from '@/lib/platforms';
@@ -35,8 +35,9 @@ const CRIAR: Array<{ format: FormatoCriar; rotulo: string; icon: typeof Plus }> 
  *
  * POR QUE IMITAR O APP: a tela Planejar existe pra responder "como o meu perfil vai ficar". Uma
  * grade solta responde metade — a pessoa reconhece o próprio perfil pelo conjunto, e é contra
- * ele que decide a próxima peça. Os dois botões do app ("Editar perfil", "Compartilhar") viram
- * os dois que fazem sentido aqui: pôr uma arte na grade e abrir o perfil de verdade pra comparar.
+ * ele que decide a próxima peça. Os dois botões do app ("Editar perfil", "Compartilhar") viram os
+ * dois lugares pra onde se vai a partir do perfil: o que está marcado pra sair, e como foi o que já saiu.
+ * Esta é a tela em que o app abre, e no celular o resto da navegação está atrás do menu.
  *
  * `profile` tem três estados: `undefined` = ainda buscando (esqueleto no lugar dos números, pra
  * nada pular quando chegar); `null` = a Meta não respondeu (fica o que sabemos da conta, sem
@@ -45,18 +46,18 @@ const CRIAR: Array<{ format: FormatoCriar; rotulo: string; icon: typeof Plus }> 
 export function InstagramProfileHeader({
   account,
   profile,
-  adding,
   anel,
-  onAddArt,
+  onAgenda,
+  onInsights,
   onCriar,
   onAbrirStory,
 }: {
   account: Account;
   profile: FeedProfile | null | undefined;
-  adding: boolean;
   /** Os Stories desta conta nas 24h pra cada lado — ver `montarAnel` (lib/storyRing). */
   anel: Anel;
-  onAddArt: () => void;
+  onAgenda: () => void;
+  onInsights: () => void;
   /** Tocou no "+" e escolheu o formato: abre o compositor com esta conta e esse formato. */
   onCriar: (format: FormatoCriar) => void;
   /** "Detalhes" de um quadro no visualizador: abre o post dele. */
@@ -175,18 +176,14 @@ export function InstagramProfileHeader({
       {profile?.biography && <p className="mt-3 whitespace-pre-line break-words text-sm leading-snug">{profile.biography}</p>}
 
       <div className="mt-3 flex gap-2">
-        <Button variant="secondary" className="flex-1" disabled={adding} onClick={onAddArt}>
-          {adding ? <Loader2 className="animate-spin" /> : <ImagePlus />}
-          Adicionar arte
+        <Button variant="secondary" className="flex-1" onClick={onAgenda}>
+          <CalendarDays />
+          Agenda
         </Button>
-        {username && (
-          <Button variant="secondary" className="flex-1" asChild>
-            <a href={`https://www.instagram.com/${username}/`} target="_blank" rel="noopener noreferrer">
-              <ExternalLink />
-              Abrir no Instagram
-            </a>
-          </Button>
-        )}
+        <Button variant="secondary" className="flex-1" onClick={onInsights}>
+          <BarChart3 />
+          Ver meus insights
+        </Button>
       </div>
     </div>
   );
