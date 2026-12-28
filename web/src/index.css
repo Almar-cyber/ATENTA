@@ -130,6 +130,13 @@
    computador e no Android sem recorte são zero, e nada muda.
    Vai na raiz de cada tela inteira (o app, a de entrar). O fundo continua indo de borda a borda,
    que é o que faz a barra de status ter a cor da tela e não uma faixa preta. */
+/* Quanto a barra de navegação ocupa no pé da tela, com o Novo que sobe pra fora dela. O aviso (main.tsx) soma
+   isto. Zero onde ela não existe: a partir de 1024px, na tela de entrar. */
+:root { --barra-inferior: 0px; }
+@media (width < 64rem) {
+  :root:has([data-barra-inferior]) { --barra-inferior: 5rem; }
+}
+
 @utility area-segura {
   padding-top: env(safe-area-inset-top);
   padding-right: env(safe-area-inset-right);

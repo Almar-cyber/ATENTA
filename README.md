@@ -203,7 +203,8 @@ primeiros passos. Quando nada novo está planejado, o primeiro quadrado da grade
 tocar pergunta se é um **Reel** ou um **Post** e abre o editor já com a conta e o formato. A terceira opção,
 "Só ver uma foto na grade", põe a foto no perfil antes de existir data ou legenda.
 
-**Planejar** é um destino próprio no cabeçalho — Planejar · Painel · Agenda · Insights — e não uma
+**Planejar** é um destino próprio da navegação — Planejar · Painel · Agenda · Insights, na barra de baixo no
+celular e ao lado do logo no computador — e não uma
 quarta aba da Agenda, que é onde nasceu. Duas das três peças que ele mostra não são post agendado
 (o publicado vem do feed real da conta, a ideia não tem data), o `IdeaSidebar` ao lado é uma
 funcionalidade inteira, e enquanto era aba ele herdava os **filtros da Agenda**: filtrar por
@@ -437,8 +438,8 @@ e no sino um "Reel de teste rodou — decidir no app do Instagram", que abre o p
 O lembrete some sozinho depois de 7 dias, porque a graduação acontece fora daqui e ele não teria como
 se apagar ao ser atendido.
 
-**Story primeiro**: o Story não passa mais pelo formulário de post. Tocar em **Story** — no menu **Criar**
-do cabeçalho ou no "+" da foto do perfil, no Planejar — abre a galeria do aparelho no mesmo toque, e o
+**Story primeiro**: o Story não passa mais pelo formulário de post. Tocar em **Story** — no **Novo**
+(no computador, **Criar**) ou no "+" da foto do perfil, no Planejar — abre a galeria do aparelho no mesmo toque, e o
 que você escolhe já aparece tocando em tela cheia, como no app: dá pra reordenar arrastando as
 miniaturas, tirar, acrescentar, ver as faixas que o Instagram cobre e escrever a nota. Depois, "Próximo"
 (no celular) pede só o que o Story tem: quando sai (Agora, hoje 18:00, amanhã 9:00 ou outra hora), quem
@@ -491,7 +492,7 @@ Posts criados antes disso não têm o campo `format` gravado; o adapter cai na r
 
 ## Enfileirando um post
 
-Pelo dashboard: **Criar** → **Post** (ou **Story**). O CLI `enqueue` foi removido — ele criava o post sem `owner_id`, que
+Pelo dashboard: **Novo** (no computador, **Criar**) → **Post** (ou **Story**). O CLI `enqueue` foi removido — ele criava o post sem `owner_id`, que
 com login de verdade nasceria invisível (toda consulta filtra por dono).
 
 

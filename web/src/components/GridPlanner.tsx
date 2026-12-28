@@ -602,7 +602,8 @@ export function GridPlanner({
         aria-label={igAccount ? `Perfil de ${igAccount.display_name}` : 'Sua grade'}
         className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-card max-sm:border-t sm:mx-auto sm:max-w-xl sm:rounded-2xl sm:border-2 sm:border-brand sm:shadow-[4px_4px_0_0_var(--brand)] lg:mx-0 lg:w-[440px] lg:max-w-none lg:shrink-0 xl:w-[480px]"
       >
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        {/* A folga no fim é pro Novo da barra de baixo, que sobe e taparia a data da peça do meio. */}
+        <div className="min-h-0 flex-1 overflow-y-auto max-sm:pb-6">
           {/* A barra do topo fica PRESA, as abas não. No app as duas ficam, mas aqui a barra do
               próprio ATENTA já ocupa o alto da tela, e no celular as duas juntas comeriam um terço
               dela. Das duas, a que precisa estar à mão no fundo da grade é esta: é nela que mora o
