@@ -35,7 +35,7 @@ scheduled_posts ─┘                                          ↑
 | Tabela | Papel |
 | --- | --- |
 | `accounts` | uma conta conectada. Única por `(owner_id, platform, external_account_id)` — várias contas por rede (migração 0002), e a mesma conta pode estar em dois logins, cada um com seu token, seus posts e suas métricas (0022) |
-| `scheduled_posts` | a **peça**: título, legenda canônica, `scheduled_for`. (Chamava-se "a ideia" aqui — o nome foi liberado quando `grid_previews` passou a ser a ideia de verdade, a que ainda não tem data) |
+| `scheduled_posts` | a **peça**: título, legenda canônica, `scheduled_for`, e `sem_data` quando ninguém escolheu a hora ainda (ver abaixo). (Chamava-se "a ideia" aqui — o nome foi liberado quando `grid_previews` passou a ser a ideia de verdade, a que ainda não tem data) |
 | `post_targets` | a **saída** numa conta. Tem o status, o formato, o erro, o id externo. É a unidade real de publicação |
 | `post_target_media` | ordem dos arquivos daquele destino (`position` = ordem no carrossel) |
 | `media_assets` | arquivo no R2 + `public_url`, mime, dimensões, duração |
@@ -59,6 +59,15 @@ A lista compartilhada é resolvida mesmo quando toda conta diverge, pra que um i
 sendo 400 em vez de virar uma lista ignorada em silêncio. E a guarda de "post vazio" (legenda OU
 mídia) só conta as contas que estão em `target_account_ids`: mapa apontando pra conta de fora não é
 conteúdo. O horário é um só, compartilhado por todos os destinos.
+
+**Rascunho sem data.** `scheduled_for` é `not null`, então a ausência de data é uma coluna à parte,
+`sem_data` (migração 0023), e `scheduled_for` guarda uma reserva no ano 9026: a data de criação mais
+7.000 anos (`src/lib/dataDoPost.ts`), que só serve pra ordenar. Nenhuma tela mostra a reserva
+(`web/src/lib/quando.ts`), e o rascunho fica fora da Semana, do Mês, do Planejar e do anel de Stories,
+que são todos a ordem em que as coisas saem. Antes, salvar sem hora gravava "amanhã, 9h", a tela
+mostrava isso como escolha da pessoa e um clique em "p/ fila" aceitava. Só rascunho pode não ter data;
+escolher uma, em qualquer lugar, zera `sem_data`. Numa sequência de Stories sem data, a hora escolhida
+pra um quadro é o começo da sequência: os outros ganham a deles, de minuto em minuto, na ordem.
 
 **Ideia → post.** `grid_previews` é o estágio anterior: o que você quer postar, ainda sem data. Não
 virou um "rascunho sem data" porque `scheduled_for` é `not null` e o SQLite não remove um NOT NULL
@@ -92,8 +101,15 @@ rascunho ──p/ fila──> na fila ──poller──> publicando ──> pro
 
 Regras que valem a pena não esquecer:
 
-- **A fila cobra a data, não espera por ela.** Mandar pra fila um post com data passada publica na
-  varredura seguinte. Por isso "Reativar" devolve pra `draft`, nunca direto pra `queued`.
+- **A fila cobra a data, não espera por ela.** Um post na fila com data passada sai na varredura
+  seguinte. Por isso "Reativar" devolve pra `draft`, nunca direto pra `queued`, e por isso `/queue`
+  recusa (409) rascunho sem data ou com a data vencida: ele exige um `scheduled_for` escolhido agora.
+- **Rascunho só vai pra fila quando alguém manda.** Conta acrescentada numa edição herda o estado do
+  post (num rascunho, ela nasce rascunho), e "Salvar como rascunho" num post da fila tira ele de lá.
+- **Excluído não volta sozinho.** Excluir um post publicado do Instagram apaga o nosso registro, e a
+  varredura do feed o encontraria de novo na hora seguinte. O id dele fica em
+  `accounts.extra.feed_ignorar`, que a varredura respeita. "Importar histórico" ignora essa lista: ali
+  foi a pessoa que pediu pra trazer.
 - **Sequência de Stories tem ordem, não só horário.** Os quadros de uma sequência (um post por
   arquivo, mesmo `options.sequencia`) só começam quando o anterior, na mesma conta, já saiu
   (`vezNaSequencia`). Anterior na fila, processando ou em rascunho → espera; cancelado → não conta;
@@ -283,7 +299,8 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | POST | `/api/posts` | cria; roda o `validate()` de cada adapter na entrada |
 | PATCH | `/api/posts/:id` | edita; trancado se algum destino passou de `queued` (cancelado e falhou continuam editáveis) |
 | POST | `/api/posts/reschedule` | permuta os `scheduled_for` entre os posts dados — o conjunto de horários é invariante |
-| POST | `/api/post-targets/:id/queue` · `/cancel` · `/reactivate` | transições de status |
+| POST | `/api/post-targets/:id/queue` | rascunho → fila. Aceita `{ scheduled_for }`, obrigatório (409 sem ele) quando o rascunho não tem data ou ela já passou. Devolve a data que ficou |
+| POST | `/api/post-targets/:id/cancel` · `/reactivate` | transições de status |
 | POST | `/api/post-targets/:id/postei` | "Já postei": o Story do "eu posto no app" vira `published`. Recusa (409) destino comum — o poller também o publicaria, e sairia duas vezes |
 | DELETE | `/api/post-targets/:id` | apaga o destino, e o post junto se era o último |
 | POST | `/api/media` | upload direto (≤60MB) |
@@ -323,6 +340,7 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | Content-Security-Policy (hashes dos blocos embutidos) | `src/lib/csp.ts` |
 | URLs de consentimento (Worker + CLIs) | `src/lib/oauth-urls.ts` |
 | Varredura do feed (o que foi postado no app entra na medição) | `src/metrics/feedSync.ts` |
+| Rascunho sem data: a reserva e como ele ganha hora | `src/lib/dataDoPost.ts`; no cliente, `web/src/lib/quando.ts` |
 | Prompt e teto da legenda por IA | `src/lib/legenda.ts` |
 | PWA: manifesto, service worker, página offline, ícones | `web/public/manifest.webmanifest`, `web/public/sw.js`, `web/public/offline.html`, `web/public/icons/` |
 | App de iPhone: configuração, lado nativo, compilação | `web/capacitor.config.ts`, `web/ios/App/App/AtentaNativo.swift`, `.github/workflows/ios.yml` |

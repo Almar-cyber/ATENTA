@@ -79,6 +79,14 @@ describe('criarSequenciaDeStories', () => {
     });
     expect(posts.every((p) => p.instagram_story_lembrete === true && p.save_as === 'draft')).toBe(true);
   });
+
+  it('rascunho sem hora escolhida vai sem data nenhuma, em ordem', async () => {
+    const { posts } = capturar();
+    await criarSequenciaDeStories({ base: { body: '', save_as: 'draft' }, contas: ['a1'], midias: ['m1', 'm2'], inicio: null });
+    // Sem a chave, e não com uma data inventada: é a ausência que o servidor lê como "sem data".
+    expect(posts.every((p) => p.scheduled_for === undefined)).toBe(true);
+    expect(posts.map((p) => p.media_asset_ids)).toEqual([['m1'], ['m2']]);
+  });
 });
 
 describe('subirFila', () => {

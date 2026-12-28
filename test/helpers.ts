@@ -33,6 +33,8 @@ import migration0019 from '../migrations/0019_media_uploads.sql?raw';
 import migration0020 from '../migrations/0020_avatar.sql?raw';
 // 0022 deixa a mesma conta de rede existir em dois logins.
 import migration0022 from '../migrations/0022_conta_por_dono.sql?raw';
+// 0023 deixa um rascunho não ter data.
+import migration0023 from '../migrations/0023_sem_data.sql?raw';
 import { adapters } from '../src/adapters/index.js';
 import type { Account, ErrorClass, MediaAsset, PlatformAdapter, Platform, PostTarget, PublishResult } from '../src/lib/types.js';
 
@@ -49,7 +51,7 @@ export async function resetDb(): Promise<void> {
   for (const index of ['idx_scheduled_posts_scheduled_for', 'idx_post_targets_status', 'idx_post_targets_status_updated', 'idx_post_targets_status_next_attempt', 'post_metrics_target_time', 'account_metrics_time', 'idx_post_targets_next_metrics', 'grid_previews_platform_sort', 'idx_accounts_owner', 'idx_accounts_conta_por_dono', 'idx_scheduled_posts_owner', 'idx_grid_previews_owner', 'session_userId_idx', 'account_userId_idx', 'verification_identifier_idx', 'idx_media_assets_owner', 'idx_tags_owner_name', 'idx_scheduled_posts_tag', 'idx_grid_previews_tag', 'idx_post_comments_account_user', 'idx_signup_waitlist_espera', 'idx_ai_usage_dia', 'idx_media_uploads_owner', 'idx_media_uploads_idade']) {
     await env.DB.prepare(`drop index if exists ${index}`).run();
   }
-  for (const sql of splitStatements(`${migration0001}\n${migration0002}\n${migration0003}\n${migration0004}\n${migration0005}\n${migration0006}\n${migration0007}\n${migration0009}\n${migration0010}\n${migration0011}\n${migration0012}\n${migration0013}\n${migration0014}\n${migration0015}\n${migration0016}\n${migration0017}\n${migration0018}\n${migration0019}\n${migration0020}\n${migration0021}\n${migration0022}`)) {
+  for (const sql of splitStatements(`${migration0001}\n${migration0002}\n${migration0003}\n${migration0004}\n${migration0005}\n${migration0006}\n${migration0007}\n${migration0009}\n${migration0010}\n${migration0011}\n${migration0012}\n${migration0013}\n${migration0014}\n${migration0015}\n${migration0016}\n${migration0017}\n${migration0018}\n${migration0019}\n${migration0020}\n${migration0021}\n${migration0022}\n${migration0023}`)) {
     await env.DB.prepare(sql).run();
   }
 }

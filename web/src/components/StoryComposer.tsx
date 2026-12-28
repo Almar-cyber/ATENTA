@@ -13,7 +13,7 @@ import { onStory, requestConnections } from '@/lib/composer-bus';
 import { fmtQuando, localToIso } from '@/lib/format';
 import { readMediaMetadata } from '@/lib/mediaMetadata';
 import { ALLOWED_MIME_TYPES, isVideoMime } from '@/lib/platforms';
-import { STORY_GAP_MINUTES, atalhosDeQuando, criarSequenciaDeStories, horaLocal, problemaDoStory, subirFila } from '@/lib/stories';
+import { STORY_GAP_MINUTES, atalhosDeQuando, criarSequenciaDeStories, problemaDoStory, subirFila } from '@/lib/stories';
 import { STORY_H, STORY_W, eh916, fotoInteira, prepararFoto } from '@/lib/storyImage';
 import type { ProgressoUpload } from '@/lib/stories';
 import type { QueuedMedia } from '@/lib/types';
@@ -368,13 +368,8 @@ export function StoryComposer() {
       return;
     }
     // "Agora" num rascunho não faz sentido — viraria rascunho atrasado no Painel no mesmo minuto.
-    // Vai pro espaço reservado de sempre, amanhã 9:00, e a hora real se escolhe ao mandar pra fila.
-    const inicio =
-      quando.tipo === 'em'
-        ? new Date(localToIso(quando.local)).getTime()
-        : rascunho
-          ? new Date(localToIso(horaLocal(new Date(), 1, 9))).getTime()
-          : Date.now();
+    // Fica sem data, e a hora se escolhe ao mandar pra fila.
+    const inicio = quando.tipo === 'em' ? new Date(localToIso(quando.local)).getTime() : rascunho ? null : Date.now();
 
     setEnviando(true);
     try {
@@ -393,7 +388,7 @@ export function StoryComposer() {
       const n = midias.length;
       toast.success(
         rascunho
-          ? `${n === 1 ? 'Story salvo' : `${n} Stories salvos`} como rascunho.`
+          ? `${n === 1 ? 'Story salvo' : `${n} Stories salvos`} como rascunho${inicio === null ? ', sem data' : ''}.`
           : noApp
             ? // Não "agendado": nada sai sozinho, e a pessoa precisa saber disso ao fechar.
               `${n === 1 ? 'Story marcado' : `${n} Stories marcados`} — na hora, o sino avisa pra você postar.`
@@ -402,7 +397,7 @@ export function StoryComposer() {
                 ? 'Story na fila — sai em instantes.'
                 : `${n} Stories na fila — saem um a cada ${STORY_GAP_MINUTES}min, a partir de agora.`
               : n === 1
-                ? `Story agendado pra ${fmtQuando(new Date(inicio).toISOString())}.`
+                ? `Story agendado pra ${fmtQuando(new Date(inicio ?? Date.now()).toISOString())}.`
                 : `${n} Stories agendados, um a cada ${STORY_GAP_MINUTES}min.`
       );
       fecharDeVez();

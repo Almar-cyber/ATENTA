@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { BarChart3, CalendarDays, Check, CheckCircle2, CircleFadingPlus, Grid3x3, ImagePlus, LayoutDashboard, Link2, LogOut, Menu, Plus, Settings, Smile } from 'lucide-react';
 import { toast } from 'sonner';
@@ -324,18 +324,40 @@ function Header({
 function ComposerModal({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    // `defaultPrevented`: o Esc que fechou um diálogo de cima (o seletor de data, o recorte) já foi
+    // usado. Sem isto ele fechava o editor junto.
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  // Este modal não é o `Dialog` do Radix (que desmontaria o compositor), então o foco é por nossa
+  // conta: entra no editor ao abrir e volta pra onde estava ao fechar.
+  const painel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const antes = document.activeElement as HTMLElement | null;
+    painel.current?.focus();
+    return () => {
+      if (antes?.isConnected) antes.focus();
+    };
+  }, [open]);
+
   return (
+    // `inert` enquanto fechado: o editor continua montado, e opacidade zero não tira ninguém da ordem
+    // do Tab nem do leitor de tela. Era um formulário inteiro no fim de toda página.
     <div
+      inert={!open}
       className={`fixed inset-0 z-40 flex items-center justify-center p-4 transition-opacity duration-200 ${open ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
     >
       <div aria-hidden onClick={onClose} className="absolute inset-0 bg-foreground/25 backdrop-blur-[2px]" />
       <div
-        className={`relative z-10 flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-card border-2 border-brand shadow-[6px_6px_0_0_var(--brand)] transition-transform duration-200 ${open ? 'scale-100' : 'scale-95'}`}
+        ref={painel}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Editor de post"
+        tabIndex={-1}
+        className={`relative z-10 flex max-h-[88vh] w-full max-w-4xl outline-none flex-col overflow-hidden rounded-2xl bg-card border-2 border-brand shadow-[6px_6px_0_0_var(--brand)] transition-transform duration-200 ${open ? 'scale-100' : 'scale-95'}`}
       >
         {children}
       </div>

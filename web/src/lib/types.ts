@@ -53,7 +53,10 @@ export interface Post {
   id: string;
   title: string | null;
   body: string | null;
+  /** Sem data (`sem_data`), é uma reserva que só serve pra ordenar. Pra mostrar, `quandoDoPost`. */
   scheduled_for: string;
+  /** Rascunho salvo sem escolher quando. Só entra na fila depois que alguém escolher. */
+  sem_data: boolean;
   created_at: string;
   /**
    * O pilar de conteúdo. Vive na PEÇA e não no destino: o assunto é do conteúdo, não da rede — o

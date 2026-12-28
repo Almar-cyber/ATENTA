@@ -46,6 +46,7 @@ wrangler d1 execute social-scheduler --remote --file=migrations/0014_tags.sql   
 wrangler d1 execute social-scheduler --remote --file=migrations/0018_ai_usage.sql       # teto diário da legenda por IA
 wrangler d1 execute social-scheduler --remote --file=migrations/0019_media_uploads.sql  # dono de cada upload em partes
 wrangler d1 execute social-scheduler --remote --file=migrations/0022_conta_por_dono.sql  # mesma conta de rede em dois logins
+wrangler d1 execute social-scheduler --remote --file=migrations/0023_sem_data.sql       # rascunho sem data (aplicar ANTES do código que a lê)
 wrangler r2 bucket create social-scheduler-media
 wrangler secret put TOKEN_ENCRYPTION_KEY     # valor: `openssl rand -base64 32`
 npm run deploy                               # builda o front (web/ → dist/) e faz wrangler deploy
@@ -151,7 +152,10 @@ O que dá pra fazer:
   da mesma conta, não entre fornecedores, porque um segundo fornecedor tiraria o dado da Cloudflare
   e obrigaria a atualizar a declaração enviada à Meta.
 - **Rascunhos** — "Salvar como rascunho" grava com status `draft` (sem passar pela validação de
-  mídia, já que a ideia é capturar antes de estar pronto); "Mover p/ fila" promove pra `queued`.
+  mídia, já que a ideia é capturar antes de estar pronto). Se você não escolheu a hora, ele fica
+  **sem data**: aparece no grupo "Sem data", no topo da Lista, e não no calendário nem no Planejar, que
+  mostram a ordem em que as coisas saem. "p/ fila" promove pra `queued`; sem data, ou com a data já
+  vencida, ele pergunta quando publicar antes de mandar.
 - **Duplicar** — copia um post existente pro formulário reaproveitando a mídia já no R2 (sem
   re-upload), pra republicar em outra data ou outra conta.
 - **Pré-visualização** — abaixo do formulário, um card por conta selecionada mostra como o post
@@ -176,8 +180,9 @@ O que dá pra fazer:
   `draft` (não pra fila: a data original já pode ter passado, e voltar direto pra fila publicaria na
   varredura seguinte), limpando o erro e a contagem de tentativas; de rascunho, você escolhe a nova
   data e manda pra fila. **Excluir** apaga o destino de vez — e o post junto, se era o último destino
-  dele. Só não dá enquanto está `publishing`/`processing`, que é quando o poller já está falando com
-  a plataforma. Editar também passou a valer pra cancelado/falhou (é o caso de reaproveitar a peça);
+  dele. Antes de apagar, uma confirmação diz o alcance: sai do ATENTA, e o que já foi publicado
+  continua na rede. Só não dá enquanto está `publishing`/`processing`, que é quando o poller já está
+  falando com a plataforma. Editar também passou a valer pra cancelado/falhou (é o caso de reaproveitar a peça);
   ao salvar, esses destinos voltam como rascunho.
 - **Excluir a conta** — menu da conta → **Configurações** → **Excluir conta**, confirmando com a senha. Apaga na hora
   tudo o que está no ATENTA (posts, contas conectadas, ideias, arquivos, métricas); o que já foi

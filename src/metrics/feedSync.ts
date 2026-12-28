@@ -103,9 +103,14 @@ export async function sincronizarConta(
     }>;
   };
 
+  // O que a pessoa excluiu do ATENTA continua no perfil, e por isso continua vindo aqui. Quem quiser de
+  // volta usa "Importar histórico", que não olha esta lista.
+  const ignorar = new Set(Array.isArray(account.extra.feed_ignorar) ? (account.extra.feed_ignorar as string[]) : []);
+
   const limite = agora.getTime() - RECENTE_DEMAIS_MS;
   const candidatos = (json.data ?? []).filter(
     (m) =>
+      !ignorar.has(m.id) &&
       // Sem data não dá pra medir (a cadência é pela idade do post) nem aplicar a guarda acima.
       !!m.timestamp &&
       Date.parse(m.timestamp) <= limite &&
