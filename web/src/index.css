@@ -186,6 +186,12 @@ a[data-drag-key] { -webkit-user-drag: none; }
   scale: 0.96;
   transition: scale 140ms ease-out 40ms;
 }
+/* Segurada parada, a que não se move sobe no lugar: é o primeiro pedaço de ela crescer até abrir. */
+[data-drag-erguida] {
+  z-index: 2;
+  scale: 1.06;
+  transition: scale 140ms ease-out;
+}
 /* As outras abrindo espaço. */
 [data-arrastando] [data-drag-key] {
   transition: translate var(--arraste-ms) cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -230,6 +236,7 @@ html[data-arrastando],
 html[data-arrastando] * { cursor: grabbing !important; }
 @media (prefers-reduced-motion: reduce) {
   [data-drag-tocando],
+  [data-drag-erguida],
   [data-arrastando] [data-drag-key],
   [data-drag-fixa],
   [data-drag-copia] { transition: none; }

@@ -32,8 +32,8 @@ import { useScheduler } from '@/store';
 import { IdeaSidebar } from './IdeaSidebar';
 import { InstagramProfileHeader } from './InstagramProfileHeader';
 import { PerfilSemConta } from './PerfilSemConta';
-import { PecaGrande } from './PecaGrande';
-import type { PecaAberta } from './PecaGrande';
+import { PecaGrande, prepararPeca } from './PecaGrande';
+import type { ControleDaPeca } from './PecaGrande';
 import { useExcluirPost } from './ExcluirPostDialog';
 import { useMandarPraFila } from './PraFila';
 import type { FormatoCriar } from './InstagramProfileHeader';
@@ -235,23 +235,18 @@ export function GridPlanner({
   }
   // SEGURAR PARADO abre a peça grande, com o que dá pra fazer com ela (ver PecaGrande). Mexeu, volta a ser
   // arraste. Vale também pro publicado, que não se move, e pra aba Reels, que não reordena.
-  const [grande, setGrande] = useState<PecaAberta | null>(null);
-  const [grandeAberta, setGrandeAberta] = useState(false);
-  function abrirGrande(key: string, el: HTMLElement) {
+  const grande = useRef<ControleDaPeca>(null);
+  function abrirGrande(key: string, el: HTMLElement, caixa: DOMRect) {
     const tile = [...tiles, ...reelTiles].find((t) => t.key === key);
-    if (!tile) return null;
-    const { left, top, width, height } = el.getBoundingClientRect();
-    setGrande({ tile, caixa: { left, top, width, height } });
-    setGrandeAberta(true);
-    return () => setGrandeAberta(false);
+    return (tile && grande.current?.abrir(tile, el, caixa)) ?? null;
   }
-  const arraste = usePressDrag(mover, { motivoDaFixa: MOTIVO_DO_PUBLICADO, aoSegurar: abrirGrande });
-  const segurarNosReels = usePressDrag(() => false, { aoSegurar: abrirGrande });
+  const aoSegurar = { aoSegurar: abrirGrande, aoPreparar: prepararPeca };
+  const arraste = usePressDrag(mover, { motivoDaFixa: MOTIVO_DO_PUBLICADO, ...aoSegurar });
+  const segurarNosReels = usePressDrag(() => false, aoSegurar);
   const { mandar, seletor } = useMandarPraFila();
   const { excluir, confirmacao } = useExcluirPost();
 
   function fazer(opcao: Opcao, tile: Tile) {
-    setGrandeAberta(false);
     if (opcao === 'instagram') {
       const link = linkDaPeca(tile);
       if (link) window.open(link, '_blank', 'noopener,noreferrer');
@@ -752,7 +747,7 @@ export function GridPlanner({
         </Card>
       )}
 
-      <PecaGrande peca={grande} aberta={grandeAberta} onFechar={() => setGrandeAberta(false)} onOpcao={fazer} />
+      <PecaGrande ref={grande} onOpcao={fazer} />
       {seletor}
       {confirmacao}
     </div>
