@@ -90,6 +90,21 @@ export function planGridOrder(movable: Movable[]): OrderPlan {
   return { postOrder, previewAt };
 }
 
+/**
+ * De onde e pra onde a peça vai ao ser solta, em posições da lista do que ainda vai sair (`moveis`, na
+ * ordem da grade). `null` quando nada muda.
+ *
+ * Soltar EM CIMA DE UM PUBLICADO vale: a peça vai pro fim do que ainda vai sair, que é o lugar mais perto
+ * dele que ela pode ter. Isto já foi um erro na tela, e a pessoa lia "não posso" num gesto que tem resposta.
+ */
+export function destinoDaPeca(moveis: string[], daChave: string, praChave: string): { de: number; pra: number } | null {
+  const de = moveis.indexOf(daChave);
+  if (de === -1) return null;
+  const alvo = moveis.indexOf(praChave);
+  const pra = alvo === -1 ? moveis.length - 1 : alvo;
+  return de === pra ? null : { de, pra };
+}
+
 /** Move um item de posição dentro da lista, devolvendo uma lista nova. */
 export function moveItem<T>(list: T[], from: number, to: number): T[] {
   const out = list.slice();

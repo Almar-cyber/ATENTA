@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { BarChart3, CalendarDays, Check, CheckCircle2, CircleFadingPlus, Grid3x3, ImagePlus, LayoutDashboard, Link2, LogOut, Menu, Plus, Settings, Smile } from 'lucide-react';
+import { BarChart3, CalendarDays, Check, CheckCircle2, CircleFadingPlus, Grid3x3, ImagePlus, LayoutDashboard, Link2, Loader2, LogOut, Menu, Plus, Settings, Smile } from 'lucide-react';
 import { toast } from 'sonner';
 import { SchedulerProvider, useScheduler } from '@/store';
 import type { View } from '@/store';
@@ -8,6 +8,7 @@ import { PLATFORM_LABELS } from '@/lib/platforms';
 import type { Post } from '@/lib/types';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu,
@@ -42,6 +43,7 @@ import { AvatarDialog } from '@/components/AvatarDialog';
 import { ConfiguracoesView } from '@/components/ConfiguracoesView';
 import type { DialogSelection } from '@/components/PostDialog';
 import { aoTocarNoAviso, sincronizarAvisos } from '@/lib/avisosNoAparelho';
+import { telaDeEntrada } from '@/lib/perfilEscolhido';
 
 /** As telas do app. `connections` fica fora da navegação — chega pelo menu da conta. */
 type Screen = 'home' | 'scheduler' | 'planner' | 'connections' | 'insights' | 'settings';
@@ -79,12 +81,15 @@ const SCREEN_META: Record<Screen, { label: string; icon: typeof LayoutDashboard 
  *
  * O gatilho do menu NOMEIA a tela atual em vez de ser só o ☰. É o que faz o menu não perder a régua
  * de "onde você está" que o botão aceso dá de graça: some a lista, fica o rótulo.
+ *
+ * "Planejar" vem primeiro porque é onde o app abre pra quem tem Instagram (`telaDeEntrada`).
  */
-const NAV: Screen[] = ['home', 'scheduler', 'planner', 'insights'];
+const NAV: Screen[] = ['planner', 'home', 'scheduler', 'insights'];
 
 function Header({
   screen,
   onNavigate,
+  onInicio,
   onNewPost,
   onOpenConnections,
   onOpenSettings,
@@ -93,8 +98,11 @@ function Header({
   onSignedOut,
   onProfileChanged,
 }: {
-  screen: Screen;
+  /** `null` enquanto não se sabe onde o app vai abrir. */
+  screen: Screen | null;
   onNavigate: (s: Screen) => void;
+  /** O logo: volta pra tela em que o app abre. */
+  onInicio: () => void;
   onNewPost: () => void;
   onOpenConnections: () => void;
   onOpenSettings: () => void;
@@ -123,11 +131,11 @@ function Header({
               <Button
                 size="lg"
                 variant="outline"
-                aria-label={`Menu de navegação — você está em ${SCREEN_META[screen].label}`}
+                aria-label={screen ? `Menu de navegação — você está em ${SCREEN_META[screen].label}` : 'Menu de navegação'}
                 className="px-3 md:px-5"
               >
                 <Menu className="size-4" />
-                <span className="hidden md:inline">{SCREEN_META[screen].label}</span>
+                <span className="hidden md:inline">{screen ? SCREEN_META[screen].label : 'Menu'}</span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56">
@@ -157,7 +165,7 @@ function Header({
             a mesma que o aparelho já mostra no ícone do app. Aqui o SVG vale (a ressalva do
             web/design.md é sobre o WORDMARK, cujas letras deformavam): o selo é só path, sem texto.
             Não use `atenta-icon-256.png` — esse arquivo está cortado, o glifo sai pela metade. */}
-        <button type="button" onClick={() => onNavigate('home')} aria-label="Ir para o Painel" className="shrink-0 cursor-pointer">
+        <button type="button" onClick={onInicio} aria-label="Ir para o início" className="shrink-0 cursor-pointer">
           <img src="/atenta-icon.svg" alt="ATENTA!" className="h-10 w-auto sm:hidden" />
           <img src="/atenta-logoetipo.png" alt="ATENTA!" className="hidden h-10 w-auto sm:block" />
         </button>
@@ -336,9 +344,21 @@ function ComposerModal({ open, onClose, children }: { open: boolean; onClose: ()
   const painel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const antes = document.activeElement as HTMLElement | null;
+    let antes = document.activeElement as HTMLElement | null;
     painel.current?.focus();
+    // O menu que abriu o editor devolve o foco ao botão dele DEPOIS que a animação de fechar acaba, e
+    // aí o teclado ficava na página de trás. Enquanto o editor está aberto, foco que cai lá volta pra
+    // cá. O que o editor abre (recorte, data, listas) fica fora do `<main>` e do cabeçalho, em portal.
+    const aoFocar = (e: FocusEvent) => {
+      const alvo = e.target as HTMLElement;
+      if (painel.current?.contains(alvo) || !alvo.closest('main, header')) return;
+      // O item do menu some junto com ele: o lugar pra onde voltar é o botão que o abriu.
+      if (!antes?.isConnected) antes = alvo;
+      painel.current?.focus();
+    };
+    document.addEventListener('focusin', aoFocar);
     return () => {
+      document.removeEventListener('focusin', aoFocar);
       if (antes?.isConnected) antes.focus();
     };
   }, [open]);
@@ -384,17 +404,21 @@ function Dashboard({
   onSignedOut: () => void;
   onProfileChanged: () => void;
 }) {
-  const { posts, accounts, filters, setFilters, reload, loading } = useScheduler();
+  const { posts, accounts, filters, setFilters, reload, loading, erro } = useScheduler();
   const [view, setView] = useState<View>('list');
-  // O Painel é a tela inicial: o app não tinha porta de entrada, você caía direto numa lista sem
-  // nenhuma leitura do todo — e o rascunho, que é a peça mais fácil de esquecer, não aparecia em
-  // lugar nenhum até você rolar até a data que o compositor inventou pra ele.
-  const [screen, setScreen] = useState<Screen>('home');
+  // ONDE O APP ABRE depende de ter Instagram (`telaDeEntrada`), e isso só se sabe quando as contas
+  // chegam: `null` até lá, em vez de mostrar uma tela e trocar por outra. Decidido uma vez só. Uma conta
+  // que cai no meio da visita não pode arrancar a pessoa da tela em que ela está.
+  const [screen, setScreen] = useState<Screen | null>(null);
+  useEffect(() => {
+    if (!loading) setScreen((atual) => atual ?? telaDeEntrada(accounts));
+  }, [loading, accounts]);
   // De onde se veio pra Configurações — é pra lá que o Voltar dela leva.
-  const [antesDasConfiguracoes, setAntesDasConfiguracoes] = useState<Screen>('home');
+  const [antesDasConfiguracoes, setAntesDasConfiguracoes] = useState<Screen | null>(null);
   const [selection, setSelection] = useState<DialogSelection | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
-  const [justConnected, setJustConnected] = useState(false);
+  // A rede que acabou de ser conectada, pro modal de sucesso.
+  const [justConnected, setJustConnected] = useState<string | null>(null);
   const [instagramAusente, setInstagramAusente] = useState<MotivoSemInstagram | null>(null);
   const [acessoPerdido, setAcessoPerdido] = useState(false);
   const [conexaoFalhou, setConexaoFalhou] = useState<ConexaoFalhou | null>(null);
@@ -425,7 +449,7 @@ function Dashboard({
       const semInstagram = connected === 'meta' ? lerMotivoSemInstagram(params.get('instagram')) : null;
       if (params.has('perdidas')) setAcessoPerdido(true);
       else if (semInstagram) setInstagramAusente(semInstagram);
-      else setJustConnected(true);
+      else setJustConnected(connected);
       reload().catch(() => {});
     } else if (params.get('tela') === 'conexoes') {
       // Quem chega assim veio do app de iPhone, que ainda conecta as redes pelo Safari
@@ -539,6 +563,7 @@ function Dashboard({
       <Header
         screen={screen}
         onNavigate={setScreen}
+        onInicio={() => setScreen(loading ? null : telaDeEntrada(accounts))}
         onNewPost={openComposer}
         onOpenConnections={() => setScreen('connections')}
         onOpenSettings={() => {
@@ -555,7 +580,16 @@ function Dashboard({
       {/* No Planejar o celular perde o recuo: o perfil ocupa a tela de ponta a ponta, como o
           próprio app do Instagram. Do `sm` pra cima ele volta a ser um card com moldura. */}
       <main className={`min-h-0 flex-1 px-3 pb-3 pt-2 sm:px-6 sm:pb-6 ${screen === 'planner' ? 'max-sm:px-0 max-sm:pb-0' : ''}`}>
-        {screen === 'home' ? (
+        {screen === null ? (
+          erro ? (
+            <EmptyState title="Não consegui carregar seus dados">{erro}</EmptyState>
+          ) : (
+            <p role="status" className="flex items-center justify-center gap-2 pt-10 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              Carregando…
+            </p>
+          )
+        ) : screen === 'home' ? (
           <HomeView onIr={irPara} onAbrirPost={abrirPost} onNovoPost={openComposer} />
         ) : screen === 'connections' ? (
           <ConnectionsView onBack={() => setScreen('scheduler')} />
@@ -568,7 +602,12 @@ function Dashboard({
             onSignedOut={onSignedOut}
           />
         ) : screen === 'planner' ? (
-          <GridPlanner onOpen={setSelection} onOpenConnections={() => setScreen('connections')} />
+          <GridPlanner
+            onOpen={setSelection}
+            onOpenConnections={() => setScreen('connections')}
+            onAgenda={() => setScreen('scheduler')}
+            onInsights={() => setScreen('insights')}
+          />
         ) : screen === 'insights' ? (
           <InsightsView onOpenConnections={() => setScreen('connections')} />
         ) : (
@@ -622,24 +661,38 @@ function Dashboard({
           perfil) fala com ele pelo barramento, e ele precisa estar vivo pra abrir a galeria no toque. */}
       <StoryComposer />
 
-      <Dialog open={justConnected} onOpenChange={(v) => !v && setJustConnected(false)}>
+      <Dialog open={!!justConnected} onOpenChange={(v) => !v && setJustConnected(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader className="items-center gap-3 text-center">
             <CheckCircle2 className="size-12 text-green-600" />
             <DialogTitle className="text-lg">Conta conectada com sucesso!</DialogTitle>
           </DialogHeader>
           <div className="mt-2 flex flex-col gap-2">
-            <Button
-              size="lg"
-              onClick={() => {
-                setJustConnected(false);
-                setScreen('scheduler');
-                openComposer();
-              }}
-            >
-              Agendar post
-            </Button>
-            <Button variant="outline" onClick={() => setJustConnected(false)}>
+            {/* Quem conecta o Instagram volta pra Conexões, e não pela tela em que o app abre. Este é o
+                caminho pra ver o próprio perfil aqui dentro logo na primeira visita. */}
+            {justConnected === 'meta' && (loading || telaDeEntrada(accounts) === 'planner') ? (
+              <Button
+                size="lg"
+                onClick={() => {
+                  setJustConnected(null);
+                  setScreen('planner');
+                }}
+              >
+                Ver meu perfil
+              </Button>
+            ) : (
+              <Button
+                size="lg"
+                onClick={() => {
+                  setJustConnected(null);
+                  setScreen('scheduler');
+                  openComposer();
+                }}
+              >
+                Agendar post
+              </Button>
+            )}
+            <Button variant="outline" onClick={() => setJustConnected(null)}>
               Continuar conectando
             </Button>
           </div>

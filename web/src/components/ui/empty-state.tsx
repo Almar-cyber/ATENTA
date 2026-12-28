@@ -2,7 +2,8 @@ import type * as React from 'react';
 import { cn } from '@/lib/utils';
 
 // Estados vazios estavam escritos em 6 lugares com 3 escalas de texto diferentes. Um só formato:
-// `sm` pra dentro de um card/coluna, `md` pra área de conteúdo inteira.
+// `sm` pra dentro de um card/coluna, `md` pra área de conteúdo inteira, `linha` pro vazio que divide a
+// tela com conteúdo de verdade: ali ele é um recado, e não pode empurrar o conteúdo pra fora da tela.
 //
 // ILUSTRAÇÃO: tela vazia é o primeiro contato de quem acabou de entrar, e uma linha de texto cinza
 // no meio do branco parece defeito. O doodle diz "está tudo certo, é só cedo". São os mesmos Open
@@ -65,7 +66,7 @@ export function EmptyState({
   className,
   children,
 }: {
-  size?: 'sm' | 'md';
+  size?: 'linha' | 'sm' | 'md';
   bordered?: boolean;
   art?: EmptyArt;
   /** A frase principal. Sem ela o bloco continua como antes: só o texto de `children`. */
@@ -76,6 +77,27 @@ export function EmptyState({
   children?: React.ReactNode;
 }) {
   const showArt = !!art;
+
+  // Sem o balanço do desenho: em 28px ele não se lê como movimento, só como tremor.
+  if (size === 'linha') {
+    return (
+      <div className={cn('flex flex-wrap items-center gap-3', className)}>
+        {/* A base de 16rem é o que faz a ação descer quando não cabe ao lado, em qualquer largura de coluna. */}
+        <div className="flex min-w-0 flex-1 basis-64 items-center gap-3 rounded-xl border border-dashed px-4 py-3">
+          {art && (
+            <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary">
+              <img src={ART_FILE[art]} alt="" draggable={false} className="h-7 w-auto select-none" />
+            </span>
+          )}
+          <div className="min-w-0 leading-snug">
+            {title && <p className="text-sm font-semibold text-foreground">{title}</p>}
+            {children && <div className="text-xs text-muted-foreground">{children}</div>}
+          </div>
+        </div>
+        {action}
+      </div>
+    );
+  }
 
   return (
     <div

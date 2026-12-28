@@ -298,7 +298,7 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | GET | `/api/posts` | agenda, com filtro de status/plataforma |
 | POST | `/api/posts` | cria; roda o `validate()` de cada adapter na entrada |
 | PATCH | `/api/posts/:id` | edita; trancado se algum destino passou de `queued` (cancelado e falhou continuam editáveis) |
-| POST | `/api/posts/reschedule` | permuta os `scheduled_for` entre os posts dados — o conjunto de horários é invariante |
+| POST | `/api/posts/reschedule` | permuta os `scheduled_for` entre os posts dados — o conjunto de horários é invariante. Recusa (409) a troca que daria um horário já vencido a um post da fila: ele sairia na varredura seguinte só porque a ordem mudou |
 | POST | `/api/post-targets/:id/queue` | rascunho → fila. Aceita `{ scheduled_for }`, obrigatório (409 sem ele) quando o rascunho não tem data ou ela já passou. Devolve a data que ficou |
 | POST | `/api/post-targets/:id/cancel` · `/reactivate` | transições de status |
 | POST | `/api/post-targets/:id/postei` | "Já postei": o Story do "eu posto no app" vira `published`. Recusa (409) destino comum — o poller também o publicaria, e sairia duas vezes |
@@ -348,5 +348,6 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | Espelho das regras no cliente | `web/src/lib/platforms.ts` |
 | O que cada rede pede pra conectar, em palavras (testado contra os escopos) | `web/src/lib/permissoes.ts` |
 | Primeiros passos do Painel | `web/src/lib/primeirosPassos.ts` |
+| Em que tela o app abre, e qual perfil o Planejar mostra | `web/src/lib/perfilEscolhido.ts` |
 | Matemática de reordenação da grade | `web/src/lib/gridOrder.ts` |
 | Design system visual | [`web/design.md`](web/design.md) |

@@ -11,19 +11,19 @@ import { requestCompose, requestPrefillMedia, requestStory } from '@/lib/compose
 import {
   createGridPreview,
   deleteGridPreview,
-  getAccountFeed,
   getGridPreviews,
   getPosts,
   reschedule,
   updateGridPreview,
   uploadMedia,
 } from '@/lib/api';
-import type { FeedItem, FeedProfile } from '@/lib/api';
 import { videoPosterUrl } from '@/lib/useMediaUrl';
-import { planGridOrder, moveItem } from '@/lib/gridOrder';
+import { destinoDaPeca, planGridOrder, moveItem } from '@/lib/gridOrder';
 import { usePressDrag } from '@/lib/usePressDrag';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { buildReelTiles, buildTiles } from '@/lib/gridTiles';
+import { useFeedDoPerfil } from '@/lib/feedDoPerfil';
+import { lembrarPerfil, perfilDaVez, perfilLembrado } from '@/lib/perfilEscolhido';
 import { montarAnel } from '@/lib/storyRing';
 import type { Tile } from '@/lib/gridTiles';
 import type { Movable } from '@/lib/gridOrder';
@@ -36,6 +36,13 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ViewHeader } from '@/components/ui/view-header';
 import { EmptyState } from '@/components/ui/empty-state';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { DialogSelection } from './PostDialog';
@@ -45,9 +52,13 @@ const HOUR_MS = 3_600_000;
 export function GridPlanner({
   onOpen,
   onOpenConnections,
+  onAgenda,
+  onInsights,
 }: {
   onOpen: (s: DialogSelection) => void;
   onOpenConnections: () => void;
+  onAgenda: () => void;
+  onInsights: () => void;
 }) {
   const { reload, accounts, posts: postsDoStore, loading, erro } = useScheduler();
 
@@ -58,10 +69,10 @@ export function GridPlanner({
     () => accounts.filter((a) => a.platform === 'instagram' && a.status === 'active'),
     [accounts]
   );
-  const [contaId, setContaId] = useState<string>('');
+  const [contaId, setContaId] = useState<string>(perfilLembrado);
   // `undefined` = nenhum Instagram ativo. A conta desativada (desconectada, só pelo histórico) não conta
   // como caída: ali foi a pessoa que quis.
-  const igAccount: Account | undefined = igAccounts.find((a) => a.id === contaId) ?? igAccounts[0];
+  const igAccount: Account | undefined = perfilDaVez(accounts, contaId);
   const caiu = accounts.some((a) => a.platform === 'instagram' && a.status === 'needs_reauth');
 
   // OS POSTS SÃO BUSCADOS AQUI, e não recebidos da Agenda. Os filtros da Agenda (status e
@@ -70,7 +81,8 @@ export function GridPlanner({
   // são justamente as âncoras contra as quais se planeja. Enquanto isto era uma aba da Agenda o
   // filtro ficava na mesma fileira, apagado, sem dizer que estava ligado. Aqui a grade é dona do
   // que mostra: Instagram, todos os status.
-  const [posts, setPosts] = useState<Post[]>([]);
+  // `null` = ainda não chegou, que é diferente de "não tem": é o que segura o lugar da próxima peça.
+  const [posts, setPosts] = useState<Post[] | null>(null);
   const refreshPosts = useCallback(async () => {
     const r = await getPosts({ platform: 'instagram' });
     setPosts(r.posts ?? []);
@@ -82,37 +94,13 @@ export function GridPlanner({
     refreshPosts().catch((e) => console.error(e));
   }, [refreshPosts, postsDoStore]);
 
-  // Feed real do perfil, buscado ao vivo: é o que permite planejar a estética contra o que já
-  // existe. As URLs de mídia do Instagram expiram, então nada disso é cacheado.
+  // Feed real do perfil, buscado ao vivo: é o que permite planejar a estética contra o que já existe.
   // O perfil (foto, nome, números) vem na MESMA resposta: `undefined` enquanto busca, `null` se a
   // Meta não respondeu — ver InstagramProfileHeader.
-  const [feed, setFeed] = useState<FeedItem[]>([]);
-  const [feedError, setFeedError] = useState<string | null>(null);
-  const [profile, setProfile] = useState<FeedProfile | null | undefined>(undefined);
-  useEffect(() => {
-    if (!igAccount) return;
-    let alive = true;
-    setFeed([]);
-    setFeedError(null);
-    setProfile(undefined);
-    getAccountFeed(igAccount.id)
-      .then((r) => {
-        if (!alive) return;
-        setFeed(r.items ?? []);
-        setFeedError(r.error ?? null);
-        setProfile(r.profile ?? null);
-      })
-      .catch((e) => {
-        if (!alive) return;
-        setFeedError(e instanceof Error ? e.message : String(e));
-        setProfile(null);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [igAccount?.id]);
+  const { items: feed, profile, erro: feedError } = useFeedDoPerfil(igAccount?.id);
 
-  const [previews, setPreviews] = useState<GridPreview[]>([]);
+  const [ideiasBuscadas, setPreviews] = useState<GridPreview[] | null>(null);
+  const previews = useMemo(() => ideiasBuscadas ?? [], [ideiasBuscadas]);
   const refreshPreviews = useCallback(async () => {
     const r = await getGridPreviews('instagram');
     setPreviews(r.previews ?? []);
@@ -143,7 +131,7 @@ export function GridPlanner({
     // Sem perfil não há de quem mostrar post: a grade fica só com as ideias.
     if (!igAccount) return [];
     const out: Post[] = [];
-    for (const post of posts) {
+    for (const post of posts ?? []) {
       const targets = post.targets.filter((t) => t.account_id === igAccount.id);
       if (targets.length) out.push({ ...post, targets });
     }
@@ -151,6 +139,12 @@ export function GridPlanner({
   }, [posts, igAccount?.id]);
   const tiles = useMemo(() => buildTiles(postsDaConta, feed, previews), [postsDaConta, feed, previews]);
   const reelTiles = useMemo(() => buildReelTiles(postsDaConta, feed), [postsDaConta, feed]);
+  // O LUGAR DA PRÓXIMA PEÇA, na frente de tudo quando nada novo está planejado. Sem ele, um perfil sem
+  // agenda fica igual ao próprio Instagram, e a tela não diz o que se faz aqui. Se o topo já é algo que
+  // ainda vai sair, ele fala por si. Só depois que a agenda e as ideias chegaram, senão o lugar
+  // apareceria e sumiria em toda visita.
+  const mostraProxima = !!igAccount && !!posts && !!ideiasBuscadas && !tiles[0]?.movable;
+  const buscandoFeed = !!igAccount && profile === undefined;
   // Os Stories que a grade descarta (Story nunca ocupa quadrado) viram o anel da foto. Mesma lista,
   // então o anel acompanha o poll da grade sem buscar nada a mais. O relógio é o do recálculo: o
   // anel só muda de verdade quando a lista muda, e ela é rebuscada a cada poll.
@@ -188,15 +182,14 @@ export function GridPlanner({
   const mover = useCallback(
     (fromKey: string, toKey: string) => {
       if (!fromKey || fromKey === toKey) return;
-      const from = movableTiles.findIndex((t) => t.key === fromKey);
-      const to = movableTiles.findIndex((t) => t.key === toKey);
-      // Silêncio aqui parecia "o arrastar não funciona" — o motivo real é sempre uma peça publicada
-      // na jogada (o horário dela já passou, não dá pra redistribuir). Diz isso em vez de no-op.
-      if (from === -1 || to === -1) {
-        toast.error('O que já foi publicado é âncora e não muda de lugar — arraste entre agendados e ideias.');
+      const destino = destinoDaPeca(movableTiles.map((t) => t.key), fromKey, toKey);
+      if (!destino) {
+        // Só acontece ao soltar num publicado a peça que já é a mais perto dele. Silêncio aqui parecia
+        // "o arrastar não funciona", e não é erro de ninguém: é onde ela pode ficar.
+        toast.info('Ela já está no lugar certo: o que ainda vai sair fica na frente do que já foi publicado.');
         return;
       }
-      applyArrangement(moveItem(movable, from, to), movable, 'Ordem atualizada.');
+      applyArrangement(moveItem(movable, destino.de, destino.pra), movable, 'Ordem atualizada.');
     },
     // `applyArrangement` fica de fora de propósito: ela é redeclarada a cada render e só fecha
     // sobre `previews`/`reload`, que não mudam o resultado de um arraste em andamento. Entrar aqui
@@ -238,7 +231,7 @@ export function GridPlanner({
         });
       }
       await refreshPreviews();
-      // No celular o "Adicionar arte" aparece com qualquer aba aberta: mostra onde a arte foi parar.
+      // Dá pra pôr foto com qualquer aba aberta (o ícone é na barra do topo): mostra onde ela foi parar.
       setAba('grade');
       toast.success(accepted.length > 1 ? `${accepted.length} ideias na grade.` : 'Ideia na grade.');
     } catch (err) {
@@ -311,7 +304,23 @@ export function GridPlanner({
   // A GRADE, montada uma vez e posta onde a aba mandar.
   const grade = (
     <>
-    <div ref={toque.containerRef} className="grid grid-cols-3 gap-0.5">
+    <div ref={toque.containerRef} className="grid grid-cols-3 gap-0.5" aria-busy={buscandoFeed}>
+      {mostraProxima && (
+        <MenuDaPeca onCriar={criar} onFoto={() => fileRef.current?.click()}>
+          <button
+            type="button"
+            disabled={adding}
+            className="grid aspect-[3/4] place-items-center border-2 border-dashed border-brand bg-primary/25 outline-none transition-colors hover:bg-primary/50 focus-visible:bg-primary/50 data-[state=open]:bg-primary/50"
+          >
+            <span className="text-center text-sm font-semibold leading-tight">
+              {adding ? <Loader2 className="mx-auto mb-1 size-6 animate-spin" /> : <Plus className="mx-auto mb-1 size-6" />}
+              próxima
+              <br />
+              peça
+            </span>
+          </button>
+        </MenuDaPeca>
+      )}
       {tiles.map((tile) => {
         if (tile.kind === 'preview') {
           const { preview } = tile;
@@ -336,20 +345,24 @@ export function GridPlanner({
               <span className="absolute left-1 top-1 rounded-md bg-primary px-1.5 py-0.5 text-xs font-medium text-primary-foreground">
                 ideia
               </span>
-              <div className="absolute inset-x-0 bottom-0 flex justify-center gap-1 bg-gradient-to-t from-black/70 to-transparent px-1 pb-1 pt-4 opacity-0 transition-opacity group-hover:opacity-100">
+              {/* No toque não existe hover: os botões ficavam invisíveis e respondendo, e um toque no pé
+                  da ideia podia removê-la. Lá fica à vista só o Agendar; remover é na aba Ideias. */}
+              <div className="absolute inset-x-0 bottom-0 flex justify-center gap-1 bg-gradient-to-t from-black/70 to-transparent px-1 pb-1 pt-4 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
                 <button
                   type="button"
                   title="Agendar esta mídia"
-                  onClick={() => onSchedulePreview(preview)}
-                  className="rounded-md bg-white/90 p-1 text-foreground hover:bg-white"
+                  onClick={() => !toque.consumiuClique() && onSchedulePreview(preview)}
+                  className="flex items-center gap-1 rounded-md bg-white/90 p-1 text-xs font-semibold text-foreground hover:bg-white pointer-coarse:min-h-8 pointer-coarse:px-2"
                 >
                   <CalendarPlus className="size-3.5" />
+                  <span className="sr-only pointer-coarse:not-sr-only">Agendar</span>
                 </button>
                 <button
                   type="button"
                   title="Remover ideia"
+                  aria-label="Remover ideia"
                   onClick={() => onRemovePreview(preview)}
-                  className="rounded-md bg-white/90 p-1 text-foreground hover:bg-white"
+                  className="rounded-md bg-white/90 p-1 text-foreground hover:bg-white pointer-coarse:hidden"
                 >
                   <X className="size-3.5" />
                 </button>
@@ -401,7 +414,7 @@ export function GridPlanner({
               published ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
             } ${dragClasses(tile)}`}
           >
-            <CapaDoPost target={target} feedThumb={tile.feedThumb} />
+            <CapaDoPost target={target} feedThumb={tile.feedThumb} buscando={buscandoFeed} />
             <IconeDeCanto carrossel={target.media.length > 1} video={!!m && isVideoMime(m.mime_type)} />
             <Etiqueta target={target} />
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1 pb-0.5 pt-3 text-center text-xs text-white">
@@ -411,15 +424,33 @@ export function GridPlanner({
         );
       })}
 
-      {/* Fica sempre no fim: ponto de entrada visível mesmo com a grade vazia. */}
-      <button
-        type="button"
-        disabled={adding}
-        onClick={() => fileRef.current?.click()}
-        className="grid aspect-[3/4] place-items-center border-2 border-dashed border-border bg-muted/40 text-muted-foreground transition-colors hover:border-brand hover:text-foreground disabled:opacity-50"
-      >
-        {adding ? <Loader2 className="size-5 animate-spin" /> : <ImagePlus className="size-5" />}
-      </button>
+      {/* Enquanto o Instagram responde, o lugar do que vem pisca em cinza: a tela em que o app abre não
+          pode parecer um perfil vazio. */}
+      {buscandoFeed &&
+        Array.from({ length: Math.max(0, 8 - tiles.length) }, (_, i) => (
+          <div key={`buscando-${i}`} aria-hidden className="aspect-[3/4] animate-pulse bg-muted" />
+        ))}
+
+      {/* Fica sempre no fim: ponto de entrada visível mesmo com a grade vazia. Com perfil, cria (o mesmo
+          menu da próxima peça); sem ele não há conta pra postar, e o que dá pra pôr aqui é a foto. */}
+      {igAccount ? (
+        <MenuDaPeca onCriar={criar} onFoto={() => fileRef.current?.click()}>
+          <button type="button" disabled={adding} aria-label="Criar uma peça" title="Criar uma peça" className={QUADRADO_DO_FIM}>
+            {adding ? <Loader2 className="size-5 animate-spin" /> : <Plus className="size-5" />}
+          </button>
+        </MenuDaPeca>
+      ) : (
+        <button
+          type="button"
+          disabled={adding}
+          aria-label="Pôr foto ou vídeo na grade"
+          title="Pôr foto ou vídeo na grade"
+          onClick={() => fileRef.current?.click()}
+          className={QUADRADO_DO_FIM}
+        >
+          {adding ? <Loader2 className="size-5 animate-spin" /> : <ImagePlus className="size-5" />}
+        </button>
+      )}
       {/* Sem perfil, um quadrado sozinho no canto não parece uma grade. Os lugares vazios desenham as
           três fileiras que a pessoa vai preencher. */}
       {!igAccount &&
@@ -477,7 +508,7 @@ export function GridPlanner({
               onClick={() => onOpen({ post, target })}
               className="relative block aspect-[9/16] overflow-hidden bg-muted text-left"
             >
-              <CapaDoPost target={target} feedThumb={tile.feedThumb} />
+              <CapaDoPost target={target} feedThumb={tile.feedThumb} buscando={buscandoFeed} />
               <Etiqueta target={target} />
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1 pb-0.5 pt-3 text-center text-xs text-white">
                 {fmtDateTime(post.scheduled_for)}
@@ -539,7 +570,13 @@ export function GridPlanner({
             {!igAccount ? (
               <span className="truncate px-2 text-base font-bold">Sua grade</span>
             ) : igAccounts.length > 1 ? (
-              <Select value={igAccount.id} onValueChange={setContaId}>
+              <Select
+                value={igAccount.id}
+                onValueChange={(id) => {
+                  setContaId(id);
+                  lembrarPerfil(id);
+                }}
+              >
                 <SelectTrigger
                   aria-label="Perfil desta grade"
                   className="h-9 min-w-0 border-0 px-2 text-base font-bold shadow-none hover:bg-muted"
@@ -558,6 +595,21 @@ export function GridPlanner({
               <span className="truncate px-2 text-base font-bold">{profile?.username ?? igAccount.display_name}</span>
             )}
             <div className="ml-auto flex shrink-0 items-center">
+              {/* Pôr uma foto na grade fica SEMPRE à mão, e na barra que não rola: o quadrado da próxima
+                  peça só existe quando nada está planejado, e o do fim fica embaixo do perfil inteiro. Sem
+                  conta, quem faz isso é o botão do `PerfilSemConta`. */}
+              {igAccount && (
+                <Button
+                  size="icon-lg"
+                  variant="ghost"
+                  disabled={adding}
+                  aria-label="Pôr foto ou vídeo na grade"
+                  title="Pôr foto ou vídeo na grade"
+                  onClick={() => fileRef.current?.click()}
+                >
+                  {adding ? <Loader2 className="size-5 animate-spin" /> : <ImagePlus className="size-5" />}
+                </Button>
+              )}
               <Button
                 size="icon-lg"
                 variant="ghost"
@@ -583,7 +635,8 @@ export function GridPlanner({
                     <span className="font-medium text-foreground">Pressione e arraste para reordenar.</span> Os posts agendados só
                     trocam entre si os horários que já têm — nenhuma data nova é inventada.
                   </p>
-                  <p>As ideias entram no meio sem ocupar horário nenhum.</p>
+                  <p>As ideias entram entre eles sem ocupar horário nenhum.</p>
+                  <p>O que ainda vai sair fica sempre na frente do que já foi publicado, como no Instagram.</p>
                   <p>A grade do perfil corta tudo em 3:4. No feed, o post mantém a proporção original.</p>
                   <p>A aba Reels só mostra — a ordem dela é a da publicação, como no app. Quem decide a ordem é a Grade.</p>
                 </PopoverContent>
@@ -595,8 +648,8 @@ export function GridPlanner({
             <InstagramProfileHeader
               account={igAccount}
               profile={profile}
-              adding={adding}
-              onAddArt={() => fileRef.current?.click()}
+              onAgenda={onAgenda}
+              onInsights={onInsights}
               onCriar={criar}
               anel={anel}
               onAbrirStory={(q) => onOpen({ post: q.post, target: q.target })}
@@ -690,7 +743,7 @@ function Aba({
  * porque a nossa cópia some depois de 30 dias (purge), e sem ele todo post com mais de um mês era
  * um quadrado cinza — numa tela cuja única função é mostrar como o feed fica.
  */
-function CapaDoPost({ target, feedThumb }: { target: Target; feedThumb?: string | null }) {
+function CapaDoPost({ target, feedThumb, buscando }: { target: Target; feedThumb?: string | null; buscando: boolean }) {
   const m = target.media[0];
   if (m?.public_url) {
     return isVideoMime(m.mime_type) ? (
@@ -700,10 +753,53 @@ function CapaDoPost({ target, feedThumb }: { target: Target; feedThumb?: string 
     );
   }
   if (feedThumb) return <img src={feedThumb} alt="" loading="lazy" decoding="async" className="size-full object-cover" />;
+  // A capa ainda pode vir do feed: o desenho de "sem capa" antes disso seria mentira.
+  if (buscando) return <div className="size-full animate-pulse bg-muted" />;
   return (
     <div className="grid size-full place-items-center text-muted-foreground">
       {target.media.length ? <ImageIcon className="size-5" /> : <PenLine className="size-5" />}
     </div>
+  );
+}
+
+const QUADRADO_DO_FIM =
+  'grid aspect-[3/4] place-items-center border-2 border-dashed border-border bg-muted/40 text-muted-foreground transition-colors hover:border-brand hover:text-foreground disabled:opacity-50';
+
+/**
+ * O que um lugar vago da grade oferece: criar o Reel ou o Post que vai ocupar aquele lugar (abre o
+ * compositor com a conta e o formato), ou só pôr uma foto pra ver como o perfil fica.
+ *
+ * Já foi só a foto, e quem tocava em "próxima peça" esperando criar recebia uma imagem parada na grade.
+ * Sem Story na lista: ele não ocupa lugar no perfil. Ele está no "+" da foto do perfil e no Criar.
+ */
+function MenuDaPeca({
+  onCriar,
+  onFoto,
+  children,
+}: {
+  onCriar: (format: FormatoCriar) => void;
+  onFoto: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-60">
+        <DropdownMenuItem className="py-2" onSelect={() => onCriar('reel')}>
+          <Clapperboard className="size-4" />
+          Criar Reel
+        </DropdownMenuItem>
+        <DropdownMenuItem className="py-2" onSelect={() => onCriar('post')}>
+          <Grid3x3 className="size-4" />
+          Criar Post
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="py-2 text-muted-foreground" onSelect={onFoto}>
+          <ImagePlus className="size-4" />
+          Só ver uma foto na grade
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

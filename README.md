@@ -198,7 +198,12 @@ O que dá pra fazer:
 
 ### Planejar (a grade do perfil, arrastável)
 
-**Planejar** é um destino próprio no cabeçalho — Painel · Agenda · Planejar · Insights — e não uma
+**É onde o app abre pra quem tem Instagram conectado**, já no seu perfil. Quem não tem abre no Painel, com os
+primeiros passos. Quando nada novo está planejado, o primeiro quadrado da grade é o lugar da **próxima peça**:
+tocar pergunta se é um **Reel** ou um **Post** e abre o editor já com a conta e o formato. A terceira opção,
+"Só ver uma foto na grade", põe a foto no perfil antes de existir data ou legenda.
+
+**Planejar** é um destino próprio no cabeçalho — Planejar · Painel · Agenda · Insights — e não uma
 quarta aba da Agenda, que é onde nasceu. Duas das três peças que ele mostra não são post agendado
 (o publicado vem do feed real da conta, a ideia não tem data), o `IdeaSidebar` ao lado é uma
 funcionalidade inteira, e enquanto era aba ele herdava os **filtros da Agenda**: filtrar por
@@ -218,17 +223,21 @@ aparência do feed:
 | **Publicado** | seu registro + o feed real da conta (`GET /api/feed/:accountId`, ao vivo na API do Instagram) | ❌ é âncora, já saiu |
 | **Prévia** | imagem solta que você joga na grade só pra ver a capa — não é post, não tem legenda, conta nem data | ✅ |
 
+**O que ainda vai sair fica sempre na frente do que já foi publicado**, como no Instagram, seja qual for a
+data em que a ideia foi anotada. E a ideia cuja arte já está num post da grade não aparece de novo.
+
 Arrastar reordena, e cada espécie se move de um jeito:
 
 - **Agendado**: os **horários não mudam de valor** — o conjunto de `scheduled_for` é o mesmo, só é
   redistribuído na nova ordem (o tile que passou a ser o mais antigo fica com o horário mais cedo).
   Dá pra decidir a estética sem inventar data nem deixar buraco. `POST /api/posts/reschedule` faz
-  essa permutação no servidor.
+  essa permutação no servidor, e recusa a troca que daria uma data já vencida a um post da fila (ele
+  sairia na hora).
 - **Ideia**: não tem horário de publicação, só um `sort_at` que é interpolado entre os agendados
   vizinhos — ela cabe entre dois posts sem empurrar nenhum.
 
 O botão **Desfazer** restaura o arranjo anterior (um passo). O que já foi publicado nunca entra na
-permutação; arrastar pra cima de um explica isso em vez de não fazer nada.
+permutação; soltar uma peça em cima de um publicado a põe encostada nele, no fim do que ainda vai sair.
 
 Com mais de um Instagram conectado, o perfil da grade se escolhe num seletor no cabeçalho da tela:
 uma grade é UM perfil, e misturar dois desenharia um feed que nenhum dos dois vai ter.
