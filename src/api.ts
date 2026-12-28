@@ -649,16 +649,17 @@ async function getMediaByTargetIds(env: Env, targetIds: string[]): Promise<Map<s
   const map = new Map<string, MediaByTargetRow[]>();
   if (targetIds.length === 0) return map;
 
-  const placeholders = targetIds.map(() => '?').join(',');
+  // A lista vai como UM parâmetro (json_each), não um `?` por id: o D1 recusa consulta com mais de
+  // 100 parâmetros, e a agenda pede até MAX_POSTS_LIMIT destinos.
   const { results } = await env.DB.prepare(
     `select ptm.post_target_id, ma.id, ma.public_url, ma.mime_type, ma.storage_key,
             ma.duration_seconds, ma.width, ma.height
      from post_target_media ptm
      join media_assets ma on ma.id = ptm.media_asset_id
-     where ptm.post_target_id in (${placeholders})
+     where ptm.post_target_id in (select value from json_each(?))
      order by ptm.position asc`
   )
-    .bind(...targetIds)
+    .bind(JSON.stringify(targetIds))
     .all<MediaByTargetRow>();
 
   for (const r of results ?? []) {
@@ -1296,11 +1297,11 @@ async function reschedulePosts(request: Request, owner: string, env: Env): Promi
     return jsonResponse({ error: 'ordered_post_ids é obrigatório' }, 400);
   }
 
-  const placeholders = ids.map(() => '?').join(',');
+  // json_each pelo teto de 100 parâmetros do D1 — ver getMediaByTargetIds.
   const { results } = await env.DB.prepare(
-    `select id, scheduled_for from scheduled_posts where id in (${placeholders}) and owner_id = ?`
+    `select id, scheduled_for from scheduled_posts where id in (select value from json_each(?)) and owner_id = ?`
   )
-    .bind(...ids, owner)
+    .bind(JSON.stringify(ids), owner)
     .all<{ id: string; scheduled_for: string }>();
   const rows = results ?? [];
 
