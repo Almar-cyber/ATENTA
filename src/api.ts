@@ -1359,6 +1359,26 @@ async function reschedulePosts(request: Request, owner: string, env: Env): Promi
   // permutes existing slots — it never creates a brand-new time or leaves a gap.
   const slots = rows.map((r) => r.scheduled_for).sort();
   const ts = nowIso();
+
+  // Horário VENCIDO não pode passar pra um post da fila: a fila cobra a data, então ele sairia na varredura
+  // seguinte só porque a ordem mudou. Vem de um rascunho que ficou pra trás. Conferido antes de gravar
+  // qualquer um, pra troca não parar no meio.
+  const antes = new Map(rows.map((r) => [r.id, r.scheduled_for]));
+  const herdamVencido = ids.filter((id, i) => slots[i] <= ts && antes.get(id) !== slots[i]);
+  if (herdamVencido.length) {
+    const naFila = await env.DB.prepare(
+      `select 1 from post_targets where status = 'queued' and scheduled_post_id in (select value from json_each(?)) limit 1`
+    )
+      .bind(JSON.stringify(herdamVencido))
+      .first();
+    if (naFila) {
+      return jsonResponse(
+        { error: 'Essa troca daria uma data que já passou a um post da fila, e ele sairia na hora. Escolha uma data nova pro rascunho vencido e arraste de novo.' },
+        409
+      );
+    }
+  }
+
   for (let i = 0; i < ids.length; i++) {
     await env.DB.prepare(`update scheduled_posts set scheduled_for = ?, updated_at = ? where id = ? and owner_id = ?`)
       .bind(slots[i], ts, ids[i], owner)

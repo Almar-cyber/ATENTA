@@ -48,9 +48,12 @@ function postTimestamp(post: Post, target: Target): string {
   return target.status === 'published' ? target.published_at ?? post.scheduled_for : post.scheduled_for;
 }
 
-// Monta a grade inteira numa lista só, ordenada pelo mesmo eixo de tempo: agendados (futuro) no
-// topo, publicados e ideias no meio do caminho conforme a posição de cada um — que é como o
-// perfil vai realmente ficar, mais novo no canto superior esquerdo.
+// Monta a grade inteira numa lista só, mais novo no canto superior esquerdo, em DOIS blocos: primeiro
+// tudo o que ainda vai sair (agendados, rascunhos e ideias), depois o que já está no perfil.
+//
+// Os blocos não se misturam porque no Instagram isso não acontece: o que sair amanhã entra na frente de
+// tudo o que já saiu. Quando era um eixo de tempo só, a ideia valia pela data em que foi criada, e cada
+// post publicado depois dela a empurrava pra trás, até um lugar do perfil que ela nunca vai ocupar.
 export function buildTiles(posts: Post[], feed: FeedItem[], previews: GridPreview[]): Tile[] {
   const upcoming: Tile[] = [];
   const published: Tile[] = [];
@@ -137,8 +140,15 @@ export function buildTiles(posts: Post[], feed: FeedItem[], previews: GridPrevie
   // Só ideia COM ARTE entra na grade. A grade existe pra mostrar como o feed vai ficar, e uma ideia
   // ainda em palavras não tem nada a dizer sobre isso — viraria um quadrado cinza atrapalhando
   // justamente a leitura que a tela serve pra dar. Ela vive na lista ao lado até ganhar imagem.
+  //
+  // E a ideia cuja arte JÁ está num post desta grade também sai: agendar uma ideia não a apaga da lista,
+  // e com os dois aqui a mesma foto apareceria duas vezes, a ideia na frente do próprio post.
+  const artesNaGrade = new Set<string>();
+  for (const tile of [...upcoming, ...published]) {
+    if (tile.kind === 'post') for (const m of tile.target.media) artesNaGrade.add(m.id);
+  }
   const previewTiles: Tile[] = previews
-    .filter((preview) => !!preview.media_asset_id)
+    .filter((preview) => !!preview.media_asset_id && !artesNaGrade.has(preview.media_asset_id))
     .map((preview) => ({
       kind: 'preview' as const,
       key: `preview:${preview.id}`,
@@ -148,9 +158,10 @@ export function buildTiles(posts: Post[], feed: FeedItem[], previews: GridPrevie
       preview,
     }));
 
-  const all = upcoming.concat(published.slice(0, MAX_PUBLISHED_ENTRIES), feedTiles, previewTiles);
-  all.sort((a, b) => (a.at < b.at ? 1 : -1));
-  return all;
+  const maisNovoPrimeiro = (a: Tile, b: Tile) => (a.at < b.at ? 1 : -1);
+  const vaiSair = upcoming.concat(previewTiles).sort(maisNovoPrimeiro);
+  const jaSaiu = published.slice(0, MAX_PUBLISHED_ENTRIES).concat(feedTiles).sort(maisNovoPrimeiro);
+  return vaiSair.concat(jaSaiu);
 }
 
 /**

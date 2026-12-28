@@ -18,7 +18,7 @@ import {
   uploadMedia,
 } from '@/lib/api';
 import { videoPosterUrl } from '@/lib/useMediaUrl';
-import { planGridOrder, moveItem } from '@/lib/gridOrder';
+import { destinoDaPeca, planGridOrder, moveItem } from '@/lib/gridOrder';
 import { usePressDrag } from '@/lib/usePressDrag';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { buildReelTiles, buildTiles } from '@/lib/gridTiles';
@@ -175,15 +175,14 @@ export function GridPlanner({
   const mover = useCallback(
     (fromKey: string, toKey: string) => {
       if (!fromKey || fromKey === toKey) return;
-      const from = movableTiles.findIndex((t) => t.key === fromKey);
-      const to = movableTiles.findIndex((t) => t.key === toKey);
-      // Silêncio aqui parecia "o arrastar não funciona" — o motivo real é sempre uma peça publicada
-      // na jogada (o horário dela já passou, não dá pra redistribuir). Diz isso em vez de no-op.
-      if (from === -1 || to === -1) {
-        toast.error('O que já foi publicado é âncora e não muda de lugar — arraste entre agendados e ideias.');
+      const destino = destinoDaPeca(movableTiles.map((t) => t.key), fromKey, toKey);
+      if (!destino) {
+        // Só acontece ao soltar num publicado a peça que já é a mais perto dele. Silêncio aqui parecia
+        // "o arrastar não funciona", e não é erro de ninguém: é onde ela pode ficar.
+        toast.info('Ela já está no lugar certo: o que ainda vai sair fica na frente do que já foi publicado.');
         return;
       }
-      applyArrangement(moveItem(movable, from, to), movable, 'Ordem atualizada.');
+      applyArrangement(moveItem(movable, destino.de, destino.pra), movable, 'Ordem atualizada.');
     },
     // `applyArrangement` fica de fora de propósito: ela é redeclarada a cada render e só fecha
     // sobre `previews`/`reload`, que não mudam o resultado de um arraste em andamento. Entrar aqui
@@ -617,7 +616,8 @@ export function GridPlanner({
                     <span className="font-medium text-foreground">Pressione e arraste para reordenar.</span> Os posts agendados só
                     trocam entre si os horários que já têm — nenhuma data nova é inventada.
                   </p>
-                  <p>As ideias entram no meio sem ocupar horário nenhum.</p>
+                  <p>As ideias entram entre eles sem ocupar horário nenhum.</p>
+                  <p>O que ainda vai sair fica sempre na frente do que já foi publicado, como no Instagram.</p>
                   <p>A grade do perfil corta tudo em 3:4. No feed, o post mantém a proporção original.</p>
                   <p>A aba Reels só mostra — a ordem dela é a da publicação, como no app. Quem decide a ordem é a Grade.</p>
                 </PopoverContent>

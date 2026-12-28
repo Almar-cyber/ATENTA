@@ -178,6 +178,26 @@ describe('rascunho sem data', () => {
     expect((await post(comData)).scheduled_for).toBe(quando);
   });
 
+  it('reordenar não passa a data vencida de um rascunho pra um post da fila, que sairia na hora', async () => {
+    const futuro = horas(30);
+    const naFila = await criar({ scheduled_for: futuro });
+    expect((await praFila(naFila)).status).toBe(200);
+    const vencido = await criar({ scheduled_for: horas(5) });
+    const passado = horas(-48);
+    await env.DB.prepare(`update scheduled_posts set scheduled_for = ? where id = ?`).bind(passado, vencido).run();
+
+    // O primeiro da lista fica com o horário mais cedo: aqui, o que já passou iria pro post da fila.
+    const res = await api('/api/posts/reschedule', 'POST', { ordered_post_ids: [naFila, vencido] });
+    expect(res.status).toBe(409);
+    expect(await erro(res)).toMatch(/sairia na hora/);
+    expect((await post(naFila)).scheduled_for).toBe(futuro);
+    expect((await post(vencido)).scheduled_for).toBe(passado);
+
+    // Na ordem em que já estão ninguém herda nada: é o que acontece ao arrastar só uma ideia.
+    expect((await api('/api/posts/reschedule', 'POST', { ordered_post_ids: [vencido, naFila] })).status).toBe(200);
+    expect((await post(naFila)).scheduled_for).toBe(futuro);
+  });
+
   describe('editar', () => {
     it('continua sem data se ninguém escolheu uma', async () => {
       const id = await criar();

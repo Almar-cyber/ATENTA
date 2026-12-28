@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { moveItem, planGridOrder } from '../web/src/lib/gridOrder.js';
+import { destinoDaPeca, moveItem, planGridOrder } from '../web/src/lib/gridOrder.js';
 import type { Movable } from '../web/src/lib/gridOrder.js';
 
 // A matemática de reordenação da grade — e o único arquivo do projeto cujo próprio comentário diz
@@ -136,6 +136,25 @@ describe('planGridOrder', () => {
     for (const iso of Object.values(plano.previewAt)) {
       expect(Number.isNaN(Date.parse(iso))).toBe(false);
     }
+  });
+});
+
+describe('destinoDaPeca', () => {
+  const moveis = ['a', 'b', 'c'];
+
+  it('entre duas peças que ainda vão sair, é a posição da outra', () => {
+    expect(destinoDaPeca(moveis, 'c', 'a')).toEqual({ de: 2, pra: 0 });
+  });
+
+  it('solta num publicado, vai pro lugar mais perto dele: o fim do que ainda vai sair', () => {
+    expect(destinoDaPeca(moveis, 'a', 'feed:1')).toEqual({ de: 0, pra: 2 });
+  });
+
+  it('nada muda quando ela já está lá, ou quando quem se arrasta é o publicado', () => {
+    expect(destinoDaPeca(moveis, 'c', 'feed:1')).toBeNull();
+    expect(destinoDaPeca(['a'], 'a', 'feed:1')).toBeNull();
+    expect(destinoDaPeca(moveis, 'b', 'b')).toBeNull();
+    expect(destinoDaPeca(moveis, 'feed:1', 'a')).toBeNull();
   });
 });
 

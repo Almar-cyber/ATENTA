@@ -160,6 +160,60 @@ describe('buildTiles — o resto das regras que já valiam', () => {
   });
 });
 
+// Relatado com a grade real: a ideia ficava ATRÁS de um post publicado depois dela, e arrastá-la pra
+// frente dava erro. No Instagram o que ainda vai sair entra sempre na frente do que já saiu.
+describe('buildTiles — o que ainda vai sair fica na frente do que já está no perfil', () => {
+  const ideia = (id: string, sort_at: string, arte: string) =>
+    ({ id, platform: 'instagram', media_asset_id: arte, note: null, sort_at }) as never;
+  const publicado = (id: string, at: string, media: string[] = []) =>
+    post(id, at, [
+      target({
+        id: `t-${id}`,
+        status: 'published',
+        published_at: at,
+        external_post_id: `ig-${id}`,
+        media: media.map((m) => ({ id: m })) as never,
+      }),
+    ]);
+  const doFeed = { id: 'f1', published_at: '2026-11-10T10:00:00Z', thumbnail_url: null } as FeedItem;
+
+  it('ideia anotada ANTES do último publicado não fica presa atrás dele', () => {
+    const tiles = buildTiles([publicado('p1', '2026-11-18T18:31:00Z')], [doFeed], [ideia('g1', '2026-10-01T10:00:00Z', 'md-1')]);
+    expect(tiles.map((t) => t.domainId)).toEqual(['g1', 'p1', 'f1']);
+  });
+
+  it('rascunho com a data vencida também: ele ainda não saiu', () => {
+    const tiles = buildTiles(
+      [publicado('p1', '2026-11-18T18:31:00Z'), post('r1', '2026-11-01T10:00:00Z', [target({ id: 't-r1', status: 'draft' })])],
+      semFeed,
+      []
+    );
+    expect(tiles.map((t) => t.domainId)).toEqual(['r1', 'p1']);
+  });
+
+  it('dentro de cada bloco a ordem continua a do tempo', () => {
+    const tiles = buildTiles(
+      [
+        publicado('p1', '2026-11-18T18:31:00Z'),
+        publicado('p2', '2026-11-05T10:00:00Z'),
+        post('a1', '2027-01-02T10:00:00Z', [target({ id: 't-a1' })]),
+      ],
+      [doFeed],
+      [ideia('velha', '2026-10-01T10:00:00Z', 'md-1'), ideia('nova', '2027-01-03T10:00:00Z', 'md-2')]
+    );
+    expect(tiles.map((t) => t.domainId)).toEqual(['nova', 'a1', 'velha', 'p1', 'f1', 'p2']);
+  });
+
+  it('ideia que já virou post desta grade não aparece duas vezes', () => {
+    const tiles = buildTiles(
+      [publicado('p1', '2026-11-18T18:31:00Z', ['md-1']), post('a1', '2027-01-02T10:00:00Z', [target({ id: 't-a1', media: [{ id: 'md-2' }] as never })])],
+      semFeed,
+      [ideia('g1', '2026-10-01T10:00:00Z', 'md-1'), ideia('g2', '2026-10-02T10:00:00Z', 'md-2'), ideia('g3', '2026-10-03T10:00:00Z', 'md-3')]
+    );
+    expect(tiles.map((t) => t.domainId)).toEqual(['a1', 'g3', 'p1']);
+  });
+});
+
 describe('buildTiles — Reel de teste só entra quando o perfil confirma', () => {
   // O Reel de teste sai só pra quem NÃO segue a conta e não aparece no perfil; quando gradua,
   // passa a aparecer. Nosso registro não sabe em qual dos dois estados ele está — a graduação
