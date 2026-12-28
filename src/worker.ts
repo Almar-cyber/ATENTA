@@ -9,6 +9,7 @@ import { createAuth } from './lib/auth-server.js';
 import { encryptJSON } from './lib/crypto.js';
 import { mensagemAmigavel } from './lib/errors.js';
 import { fetchWithRetry } from './lib/http.js';
+import { desligarSePerdeuAcesso } from './lib/metaAcesso.js';
 import { notify } from './lib/notify.js';
 import { metricsFetchers } from './metrics/index.js';
 import { METRICS_NEVER, nextMetricsAt, nextCommentsAt } from './metrics/cadence.js';
@@ -435,6 +436,10 @@ async function stepCollectAccountMetrics(env: Env): Promise<void> {
       }
     } catch (err) {
       console.error(`[metrics] conta ${account.platform}/${account.id} falhou:`, err);
+      // Na Meta, "não consegui ler" pode ser "não tenho mais acesso", e o token de Página não vence:
+      // se ninguém perguntar aqui, a conta fica "Conectada" sem trazer nada (foi de agosto a dezembro
+      // de 2026 assim, em quatro contas). Só desliga em recusa definitiva; nas outras redes não faz nada.
+      await desligarSePerdeuAcesso(account, env);
     }
   }
 }
@@ -1146,9 +1151,11 @@ async function handleMetaCallback(code: string, request: Request, url: URL, env:
 
   let instagramsConectados = 0;
   let buscaDoInstagramFalhou = false;
+  const vieramAgora = new Set<string>();
   for (const page of pagesJson.data) {
     const { ciphertext, iv } = await encryptJSON({ access_token: page.access_token }, env.TOKEN_ENCRYPTION_KEY);
     await upsertAccount(env, 'facebook', page.name, page.id, ciphertext, iv, ts, {}, null, checked.owner, metaScope);
+    vieramAgora.add(page.id);
 
     const igRes = await fetchWithRetry(
       `https://graph.facebook.com/${GRAPH_VERSION}/${page.id}?fields=instagram_business_account{username}&access_token=${encodeURIComponent(page.access_token)}`
@@ -1164,9 +1171,17 @@ async function handleMetaCallback(code: string, request: Request, url: URL, env:
     const ig = igJson.instagram_business_account;
     if (ig?.id) {
       await upsertAccount(env, 'instagram', ig.username || page.name, ig.id, ciphertext, iv, ts, {}, null, checked.owner, metaScope);
+      vieramAgora.add(ig.id);
       instagramsConectados++;
     }
   }
+
+  // Quem já estava aqui e NÃO veio desta vez pode ter acabado de perder o acesso: a seleção de
+  // Páginas do Facebook substitui a anterior em vez de somar. Avisar agora, com a pessoa ainda no
+  // fluxo, é a diferença entre refazer em dez segundos e descobrir dias depois que um dos perfis
+  // parou. Vem antes do aviso de Instagram ausente porque aqui algo que funcionava quebrou.
+  const perdidas = await contasMetaPerdidas(checked.owner, vieramAgora, env);
+  if (perdidas > 0) return connectedRedirect(url, 'meta', { perdidas: String(perdidas) });
 
   // A Página conecta sozinha, o Instagram não: ele só existe pra nós se for conta profissional,
   // vinculada à Página, e liberada na tela do Facebook. Faltando qualquer um dos três, o fluxo
@@ -1178,6 +1193,24 @@ async function handleMetaCallback(code: string, request: Request, url: URL, env:
   }
 
   return connectedRedirect(url, 'meta');
+}
+
+/**
+ * Das contas da Meta que este dono já tinha e que não vieram neste consentimento, quantas perderam o
+ * acesso (e foram marcadas pra reconectar).
+ *
+ * PERGUNTA uma por uma em vez de presumir: quem conecta as Páginas por dois perfis de Facebook
+ * diferentes nunca as vê juntas no `/me/accounts`, e as duas seguem valendo.
+ */
+async function contasMetaPerdidas(owner: string, vieramAgora: Set<string>, env: Env): Promise<number> {
+  const { results } = await env.DB.prepare(
+    `select * from accounts where owner_id = ? and platform in ('facebook', 'instagram') and status = 'active'`
+  )
+    .bind(owner)
+    .all<any>();
+  const ausentes = (results ?? []).map(rowToAccount).filter((a) => !vieramAgora.has(a.external_account_id ?? ''));
+  const perdeu = await Promise.all(ausentes.map((a) => desligarSePerdeuAcesso(a, env)));
+  return perdeu.filter(Boolean).length;
 }
 
 /**

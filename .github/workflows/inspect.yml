@@ -92,3 +92,61 @@ jobs:
           EOSQL
           )
           npx wrangler d1 execute social-scheduler --remote --command "$SQL"
+
+      # --- Conexoes: de quem e cada conta ---------------------------------------------------------
+      # "Conectei e nao aparece": o dono vira um numero de ordem (nunca nome, e-mail nem id), e as
+      # permissoes viram 0/1. Responde se a conexao foi gravada, em qual dos logins, quando, e o que
+      # a rede de fato entregou desde entao.
+      - name: Contas por dono
+        continue-on-error: true
+        run: |
+          SQL=$(cat <<'EOSQL'
+          with donos as (select owner_id, row_number() over (order by min(created_at)) as n from accounts group by owner_id)
+          select d.n as dono, exists (select 1 from "user" u where u.id = a.owner_id) as dono_tem_login,
+            substr(a.id, 1, 8) as conta, a.platform as rede, a.status,
+            substr(a.created_at, 1, 16) as criada, substr(a.updated_at, 1, 16) as reconectada,
+            json_extract(a.extra, '$.recusa_meta') as recusa_meta,
+            a.token_ciphertext is not null as tem_token, a.scope is not null as escopo_lido,
+            instr(coalesce(a.scope, ''), 'pages_read_engagement') > 0 as p_engajamento,
+            instr(coalesce(a.scope, ''), 'instagram_basic') > 0 as p_ig_basico,
+            instr(coalesce(a.scope, ''), 'instagram_manage_insights') > 0 as p_ig_insights,
+            instr(coalesce(a.scope, ''), 'business_management') > 0 as p_negocios,
+            (select count(*) from account_metrics m where m.account_id = a.id and m.fetched_at >= date('now', '-10 day')) as leituras_10d,
+            (select count(m.followers) from account_metrics m where m.account_id = a.id and m.fetched_at >= date('now', '-10 day')) as com_seguidores,
+            (select count(m.reach) from account_metrics m where m.account_id = a.id and m.fetched_at >= date('now', '-10 day')) as com_alcance,
+            (select count(m.demographics) from account_metrics m where m.account_id = a.id and m.fetched_at >= date('now', '-10 day')) as com_demografia
+          from accounts a join donos d on d.owner_id = a.owner_id
+          order by d.n, a.platform
+          EOSQL
+          )
+          npx wrangler d1 execute social-scheduler --remote --command "$SQL"
+
+      # Quem entrou no app nas ultimas duas semanas e nao tem rede nenhuma gravada: e a marca de
+      # uma conexao que falhou no retorno.
+      - name: Logins recentes sem conta conectada
+        continue-on-error: true
+        run: |
+          SQL=$(cat <<'EOSQL'
+          select count(*) as entraram_14d,
+            sum(not exists (select 1 from accounts a where a.owner_id = u.id)) as sem_nenhuma_rede
+          from "user" u
+          where exists (select 1 from "session" s where s."userId" = u.id and s."updatedAt" >= date('now', '-14 day'))
+          EOSQL
+          )
+          npx wrangler d1 execute social-scheduler --remote --command "$SQL"
+
+      # O retorno da Meta nos logs do Worker. So a hora, o status e a CLASSE do erro: a URL traz o
+      # codigo de autorizacao e a mensagem crua pode trazer id de Pagina, entao nenhum dos dois sai.
+      - name: Retornos da Meta nos logs
+        continue-on-error: true
+        run: |
+          ATE=$(date +%s000); DE=$((ATE - 7 * 24 * 3600 * 1000))
+          consulta() {
+            curl -sS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' \
+              "$API/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/observability/telemetry/query" \
+              -d "{\"queryId\":\"inspecionar\",\"view\":\"events\",\"limit\":100,\"timeframe\":{\"from\":$DE,\"to\":$ATE},\"parameters\":{\"datasets\":[\"cloudflare-workers\"],\"filters\":[{\"key\":\"$1\",\"operation\":\"includes\",\"type\":\"string\",\"value\":\"$2\"}]}}" > out.json
+          }
+          consulta '$workers.event.request.path' '/oauth/callback/meta'
+          jq -r 'if .success then ((.result.events.events // []) as $e | "retornos: \($e | length)", ($e[] | "\(.timestamp / 1000 | todate)\tstatus=\(."$workers".event.response.status // "?")")) else "falhou: \([.errors[]? | {code, message}] | tostring)" end' out.json | sort | uniq -c
+          consulta '$metadata.message' 'oauth'
+          jq -r 'if .success then ((.result.events.events // [])[] | (."$metadata".message // "") as $m | "\(.timestamp / 1000 | todate)\t" + (if ($m | test("UNIQUE constraint")) then "conta ja gravada em outro dono (UNIQUE)" elif ($m | test("Instagram da P")) then "Instagram da Pagina recusado" elif ($m | test("falhou")) then "outra falha no retorno" else "outro" end)) else "falhou: \([.errors[]? | {code, message}] | tostring)" end' out.json | sort | uniq -c

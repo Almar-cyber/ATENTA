@@ -2,7 +2,7 @@ import type { Account, PostTarget } from '../lib/types.js';
 import type { Env } from '../lib/env.js';
 import { getAccountTokens } from '../lib/tokens.js';
 import { fetchWithRetry } from '../lib/http.js';
-import { safeParseJson } from '../lib/errors.js';
+import { apiError, safeParseJson } from '../lib/errors.js';
 import type { MetricsFetcher, PostMetricsSnapshot, AccountMetricsSnapshot, ComentarioColetado } from './index.js';
 
 const GRAPH_VERSION = 'v21.0';
@@ -118,9 +118,10 @@ export const instagramMetrics: MetricsFetcher = {
     const base = `https://graph.facebook.com/${GRAPH_VERSION}/${account.external_account_id}`;
 
     const res = await fetchWithRetry(`${base}?fields=followers_count&access_token=${token}`, { method: 'GET' });
-    const body = await res.text();
-    if (!res.ok) return null;
-    const parsed = safeParseJson(body) as { followers_count?: number } | undefined;
+    // LANÇA em vez de devolver null: esta é a leitura mínima da conta, e sem ela não há dado nenhum.
+    // Como null, a recusa da Meta era indistinguível de "nada novo" e a conta seguia "Conectada".
+    if (!res.ok) throw await apiError('instagram: leitura da conta', res);
+    const parsed = safeParseJson(await res.text()) as { followers_count?: number } | undefined;
     if (!parsed) return null;
 
     // As duas abaixo são independentes e OPCIONAIS: cada uma falha por conta própria (conta nova

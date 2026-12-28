@@ -17,6 +17,7 @@
 import { rowToAccount } from '../lib/db.js';
 import { getAccountTokens } from '../lib/tokens.js';
 import { fetchWithRetry } from '../lib/http.js';
+import { desligarSePerdeuAcesso } from '../lib/metaAcesso.js';
 import { gravar, mapearFormatoIg } from './backfill.js';
 import type { PostExterno, ResultadoImportacao } from './backfill.js';
 import type { Env } from '../lib/env.js';
@@ -69,6 +70,8 @@ export async function sincronizarFeeds(env: Env, agora: Date = new Date()): Prom
       if (r.importados) console.log(`[feed-sync] ${row.id}: ${r.importados} post(s) novo(s) do app`);
     } catch (err) {
       console.error(`[feed-sync] ${row.id} falhou:`, err);
+      // De hora em hora, então percebe a perda de acesso bem antes da leitura diária da conta.
+      await desligarSePerdeuAcesso(rowToAccount(row), env);
     }
   }
 }
