@@ -16,7 +16,7 @@ import { InlineAlert } from '@/components/ui/inline-alert';
 import { excluirConta } from '@/lib/auth';
 
 /**
- * Excluir a conta, pelo menu da conta.
+ * Excluir a conta, pelo fim da tela de Configurações (ver ConfiguracoesView).
  *
  * Antes era só por e-mail. A App Store e o Google Play exigem que a exclusão comece dentro do app,
  * e é também o que a página /data-deletion promete.

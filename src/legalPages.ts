@@ -307,7 +307,7 @@ Arquivos de posts já publicados são apagados automaticamente do nosso armazena
 da publicação.</p>
 
 <h2>3. Excluir a conta inteira</h2>
-<p>No painel, toque no seu avatar (no canto de cima, à direita) → <b>Excluir conta</b>, e confirme
+<p>No painel, toque no seu avatar (no canto de cima, à direita) → <b>Configurações</b> → <b>Excluir conta</b>, e confirme
 com a sua senha. Apagamos tudo <b>na hora</b> — cadastro, tokens, posts, ideias, arquivos e
 métricas. Não é preciso justificar o pedido.</p>
 <p>Esqueceu a senha? Use <b>"Esqueci minha senha"</b> na tela de entrar. Se não conseguir entrar de

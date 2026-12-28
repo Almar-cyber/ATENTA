@@ -177,7 +177,7 @@ O que dá pra fazer:
   dele. Só não dá enquanto está `publishing`/`processing`, que é quando o poller já está falando com
   a plataforma. Editar também passou a valer pra cancelado/falhou (é o caso de reaproveitar a peça);
   ao salvar, esses destinos voltam como rascunho.
-- **Excluir a conta** — menu da conta → **Excluir conta**, confirmando com a senha. Apaga na hora
+- **Excluir a conta** — menu da conta → **Configurações** → **Excluir conta**, confirmando com a senha. Apaga na hora
   tudo o que está no ATENTA (posts, contas conectadas, ideias, arquivos, métricas); o que já foi
   publicado continua nas redes, que é de onde só a própria pessoa pode apagar. Antes era por
   e-mail — a App Store e o Google Play exigem que comece dentro do app.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { BarChart3, CalendarDays, Check, CheckCircle2, CircleFadingPlus, Grid3x3, ImagePlus, LayoutDashboard, Link2, LogOut, Menu, Plus, Smile, Trash2 } from 'lucide-react';
+import { BarChart3, CalendarDays, Check, CheckCircle2, CircleFadingPlus, Grid3x3, ImagePlus, LayoutDashboard, Link2, LogOut, Menu, Plus, Settings, Smile } from 'lucide-react';
 import { toast } from 'sonner';
 import { SchedulerProvider, useScheduler } from '@/store';
 import type { View } from '@/store';
@@ -37,11 +37,11 @@ import { AuthView } from '@/components/AuthView';
 import { useSession, signOut, type SessionUser } from '@/lib/auth';
 import { AvatarUsuario } from '@/components/AvatarUsuario';
 import { AvatarDialog } from '@/components/AvatarDialog';
-import { ExcluirContaDialog } from '@/components/ExcluirContaDialog';
+import { ConfiguracoesView } from '@/components/ConfiguracoesView';
 import type { DialogSelection } from '@/components/PostDialog';
 
 /** As telas do app. `connections` fica fora da navegação — chega pelo menu da conta. */
-type Screen = 'home' | 'scheduler' | 'planner' | 'connections' | 'insights';
+type Screen = 'home' | 'scheduler' | 'planner' | 'connections' | 'insights' | 'settings';
 
 /**
  * Nome e ícone de cada tela. Serve pros itens do menu E pro gatilho dele, que carrega a tela atual.
@@ -55,6 +55,7 @@ const SCREEN_META: Record<Screen, { label: string; icon: typeof LayoutDashboard 
   planner: { label: 'Planejar', icon: Grid3x3 },
   insights: { label: 'Insights', icon: BarChart3 },
   connections: { label: 'Conexões', icon: Link2 },
+  settings: { label: 'Configurações', icon: Settings },
 };
 
 /**
@@ -83,6 +84,7 @@ function Header({
   onNavigate,
   onNewPost,
   onOpenConnections,
+  onOpenSettings,
   onIr,
   user,
   onSignedOut,
@@ -92,6 +94,7 @@ function Header({
   onNavigate: (s: Screen) => void;
   onNewPost: () => void;
   onOpenConnections: () => void;
+  onOpenSettings: () => void;
   onIr: (destino: PainelDestino) => void;
   user: SessionUser;
   onSignedOut: () => void;
@@ -100,7 +103,6 @@ function Header({
 }) {
   const { accounts } = useScheduler();
   const [avatarAberto, setAvatarAberto] = useState(false);
-  const [excluirAberto, setExcluirAberto] = useState(false);
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 px-3 pb-2 pt-4 sm:gap-4 sm:px-6 sm:pt-6">
       {/* O MENU VEM PRIMEIRO, e o logo à direita dele. O ☰ é o que se usa; o logo é identidade,
@@ -253,13 +255,6 @@ function Header({
             navegador pode ter entrado com outro e-mail. Por isso o e-mail aparece no menu, e não
             só um botão "Sair" solto. O menu também afasta o Sair do CTA primário ao lado. */}
         <AvatarDialog user={user} open={avatarAberto} onClose={() => setAvatarAberto(false)} onSaved={onProfileChanged} />
-        <ExcluirContaDialog
-          email={user.email}
-          open={excluirAberto}
-          onClose={() => setExcluirAberto(false)}
-          // A sessão já caiu no servidor; revalidar é o que leva à tela de entrar.
-          onExcluida={onSignedOut}
-        />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             {/* Botão redondo em que o avatar OCUPA tudo: com o padding padrão sobrava o desenho em
@@ -290,6 +285,12 @@ function Header({
               <Link2 className="size-4" />
               Conexões
             </DropdownMenuItem>
+            {/* Onde mora o "Excluir conta": ação que se procura quando se quer, não atalho do dia a
+                dia ao lado do Sair. Ver ConfiguracoesView. */}
+            <DropdownMenuItem onSelect={onOpenSettings}>
+              <Settings className="size-4" />
+              Configurações
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onSelect={async () => {
@@ -305,13 +306,6 @@ function Header({
             >
               <LogOut className="size-4" />
               Sair
-            </DropdownMenuItem>
-            {/* No fim e separado, longe do Sair: um toque errado ali não pode cair aqui. Mesmo assim
-                visível sem procurar — a App Store pede que a exclusão seja fácil de achar. */}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={() => setExcluirAberto(true)}>
-              <Trash2 className="size-4" />
-              Excluir conta
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -371,6 +365,8 @@ function Dashboard({
   // nenhuma leitura do todo — e o rascunho, que é a peça mais fácil de esquecer, não aparecia em
   // lugar nenhum até você rolar até a data que o compositor inventou pra ele.
   const [screen, setScreen] = useState<Screen>('home');
+  // De onde se veio pra Configurações — é pra lá que o Voltar dela leva.
+  const [antesDasConfiguracoes, setAntesDasConfiguracoes] = useState<Screen>('home');
   const [selection, setSelection] = useState<DialogSelection | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [justConnected, setJustConnected] = useState(false);
@@ -480,6 +476,12 @@ function Dashboard({
         onNavigate={setScreen}
         onNewPost={openComposer}
         onOpenConnections={() => setScreen('connections')}
+        onOpenSettings={() => {
+          // Voltar leva pra onde a pessoa estava, não pra uma tela fixa: Configurações se abre de
+          // qualquer lugar pelo menu do avatar.
+          if (screen !== 'settings') setAntesDasConfiguracoes(screen);
+          setScreen('settings');
+        }}
         onIr={irPara}
         user={user}
         onSignedOut={onSignedOut}
@@ -492,6 +494,14 @@ function Dashboard({
           <HomeView onIr={irPara} onAbrirPost={abrirPost} />
         ) : screen === 'connections' ? (
           <ConnectionsView onBack={() => setScreen('scheduler')} />
+        ) : screen === 'settings' ? (
+          <ConfiguracoesView
+            user={user}
+            onBack={() => setScreen(antesDasConfiguracoes)}
+            onOpenConnections={() => setScreen('connections')}
+            onProfileChanged={onProfileChanged}
+            onSignedOut={onSignedOut}
+          />
         ) : screen === 'planner' ? (
           <GridPlanner onOpen={setSelection} onOpenConnections={() => setScreen('connections')} />
         ) : screen === 'insights' ? (
