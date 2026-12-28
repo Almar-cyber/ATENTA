@@ -316,6 +316,7 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | URLs de consentimento (Worker + CLIs) | `src/lib/oauth-urls.ts` |
 | Varredura do feed (o que foi postado no app entra na medição) | `src/metrics/feedSync.ts` |
 | Prompt e teto da legenda por IA | `src/lib/legenda.ts` |
+| PWA: manifesto, service worker, página offline, ícones | `web/public/manifest.webmanifest`, `web/public/sw.js`, `web/public/offline.html`, `web/public/icons/` |
 | Espelho das regras no cliente | `web/src/lib/platforms.ts` |
 | Matemática de reordenação da grade | `web/src/lib/gridOrder.ts` |
 | Design system visual | [`web/design.md`](web/design.md) |

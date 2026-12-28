@@ -181,6 +181,11 @@ O que dá pra fazer:
   tudo o que está no ATENTA (posts, contas conectadas, ideias, arquivos, métricas); o que já foi
   publicado continua nas redes, que é de onde só a própria pessoa pode apagar. Antes era por
   e-mail — a App Store e o Google Play exigem que comece dentro do app.
+- **Instalar como app (PWA)** — no iPhone, Safari → Compartilhar → **Adicionar à Tela de Início**;
+  no Android e no computador, o Chrome oferece **Instalar app**. Abre em tela cheia, com o ícone do
+  ATENTA, direto em `/app`. Sem rede, mostra uma página "Sem conexão" em vez do erro do navegador.
+  O service worker (`web/public/sw.js`) não guarda o site, então cada publicação chega na hora
+  também pra quem instalou. No iPhone o app instalado tem login próprio, separado do Safari.
 
 ### Planejar (a grade do perfil, arrastável)
 

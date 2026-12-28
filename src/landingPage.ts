@@ -1097,6 +1097,10 @@ export async function renderLandingPage(env: Env): Promise<string> {
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="icon" type="image/svg+xml" href="/atenta-icon.svg">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<!-- PWA: quem adiciona o site à tela de início direto daqui ganha o app (o manifesto manda abrir
+     em /app), não um atalho pra esta página. A CSP da landing libera o manifesto (manifest-src). -->
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="ATENTA">
 <style>${STYLE}</style>
 <script>${SCRIPT}</script>
 </head>

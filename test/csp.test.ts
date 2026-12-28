@@ -54,6 +54,16 @@ describe('CSP do app', () => {
     expect(res.headers.get('Content-Security-Policy')).toBe(CSP_APP);
   });
 
+  it('a landing aponta pro manifesto do PWA, e a política dela deixa o navegador lê-lo', async () => {
+    // Sem manifest-src o default-src 'none' recusa o manifesto calado: "Adicionar à Tela de
+    // Início" a partir da landing viraria um favorito pra landing, e não o app.
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(new Request('https://exemplo.test/'), env, ctx);
+    await waitOnExecutionContext(ctx);
+    expect(await res.text()).toContain('<link rel="manifest" href="/manifest.webmanifest">');
+    expect(res.headers.get('Content-Security-Policy')).toContain("manifest-src 'self'");
+  });
+
   it('a landing tem política própria, e ela NÃO ganha os CDNs de rede social', () => {
     // Ela não mostra feed nenhum — só o wordmark em data URI. Alargar o img-src dela junto seria
     // ampliar de graça a superfície da página mais exposta do produto.
