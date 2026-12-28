@@ -16,13 +16,14 @@ createRoot(document.getElementById('root')!).render(
         {/* EMBAIXO, e um por vez. Em cima ele tapava o que fica preso lá (o @ do perfil, o Desfazer do
             Planejar, o cabeçalho), que é justamente o que se usa depois de um aviso. As regras de tempo e
             de troca moram em `lib/aviso.ts`; aqui o `visibleToasts` só garante que uma chamada fora dele
-            não volte a empilhar. Sobe o tanto que a barra de início do iPhone ocupa (zero em outra tela). */}
+            não volte a empilhar. Sobe o tanto que a barra de início do iPhone
+            e a de navegação ocupam (zero em outra tela). */}
         <Toaster
           richColors
           position="bottom-center"
           visibleToasts={1}
-          offset={{ bottom: 'calc(env(safe-area-inset-bottom) + 24px)' }}
-          mobileOffset={{ bottom: 'calc(env(safe-area-inset-bottom) + 16px)' }}
+          offset={{ bottom: 'calc(env(safe-area-inset-bottom) + var(--barra-inferior) + 24px)' }}
+          mobileOffset={{ bottom: 'calc(env(safe-area-inset-bottom) + var(--barra-inferior) + 16px)' }}
         />
       </TooltipProvider>
     </MotionConfig>

@@ -36,11 +36,14 @@ const ESPERA_MS = 200;
 const TOLERANCIA_PX = 10;
 /** Quanto o mouse anda, com o botão apertado, pra ser arraste e não clique. */
 const LIMIAR_MOUSE_PX = 4;
-/** Segurar PARADO até aqui abre a peça (`aoSegurar`). É o tempo do segurar do iPhone, e bem depois do pegar:
- *  quem quer arrastar já saiu do lugar. */
-const SEGURAR_MS = 500;
+/**
+ * Segurar PARADO até aqui abre a peça (`aoSegurar`). Foi 500ms, o segurar padrão do iPhone, e parecia
+ * demora: a peça subia no dedo aos 200 e ficava ali, sem nada acontecer. Agora ela abre quando termina de
+ * subir, e do encostar até ficar grande é um movimento só.
+ */
+const SEGURAR_MS = 350;
 /** Com a peça aberta, quanto o dedo anda pra ela voltar a ser arraste. Mais que a folga normal: o dedo
- *  parado há meio segundo escorrega um pouco, e a peça fecharia sozinha. */
+ *  parado escorrega um pouco, e a peça fecharia sozinha. */
 const VOLTA_AO_ARRASTE_PX = 18;
 /** Peças abrindo espaço e assentando. Igual ao `--arraste-ms` do index.css. */
 const ASSENTAR_MS = 180;
@@ -73,6 +76,8 @@ interface NaMao {
   pegaX: number;
   pegaY: number;
   andou: boolean;
+  /** O arraste está valendo na tela: as outras abrem espaço e as fixas se apagam. */
+  movendo: boolean;
   rolaY: HTMLElement | null;
   rolaX: HTMLElement | null;
   quadro: number;
@@ -188,12 +193,20 @@ function engolirClique() {
  * quando a pessoa ainda pode escolher outro lugar.
  *
  * `aoSegurar` abre a peça quando o dedo (ou o botão do mouse) fica PARADO nela, e no clique direito. Vale
- * também pra que não se move. Devolve como fechar, porque o gesto ainda não acabou: se o dedo sair do lugar,
- * a peça aberta some e o arraste segue, como o ícone na tela do iPhone. `null` = esta peça não abre.
+ * também pra que não se move. `caixa` é onde a peça está NA TELA agora, já erguida pelo dedo: é de lá que ela
+ * cresce. Devolve como fechar, porque o gesto ainda não acabou: se o dedo sair do lugar, a peça aberta some e
+ * o arraste segue, como o ícone na tela do iPhone. `null` = esta peça não abre.
+ *
+ * `aoPreparar` avisa um instante antes, quando já se sabe que não é rolagem: é a hora de adiantar o que a
+ * abertura vai precisar.
  */
 export function usePressDrag(
   onDrop: (de: string, para: string) => boolean,
-  opcoes: { motivoDaFixa?: string; aoSegurar?: (key: string, el: HTMLElement) => (() => void) | null } = {}
+  opcoes: {
+    motivoDaFixa?: string;
+    aoSegurar?: (key: string, el: HTMLElement, caixa: DOMRect) => (() => void) | null;
+    aoPreparar?: (el: HTMLElement) => void;
+  } = {}
 ): PressDrag {
   const container = useRef<HTMLElement | null>(null);
   const gesto = useRef<Gesto | null>(null);
@@ -237,7 +250,17 @@ export function usePressDrag(
       const pra = movel === -1 ? m.moveis.length - 1 : movel;
       if (pra === m.pra) return;
       m.pra = pra;
+      comecouAMover(m);
       abrirEspaco(m);
+    };
+
+    // Só quando a peça sai do lugar. Ligar isto já ao pegar apagava dezenas de publicados, cada um com a sua
+    // transição, justo no instante em que a peça segurada parada ia abrir.
+    const comecouAMover = (m: NaMao) => {
+      if (m.movendo) return;
+      m.movendo = true;
+      container.current?.setAttribute('data-arrastando', '');
+      document.documentElement.setAttribute('data-arrastando', '');
     };
 
     const rolarNasBordas = (g: Gesto) => {
@@ -299,6 +322,7 @@ export function usePressDrag(
         pegaX: g.x0 - r.left,
         pegaY: g.y0 - r.top,
         andou: false,
+        movendo: false,
         rolaY: quemRola(cont, 'y'),
         rolaX: quemRola(cont, 'x'),
         quadro: 0,
@@ -306,8 +330,6 @@ export function usePressDrag(
       copia.style.translate = `${r.left}px ${r.top}px`;
       document.body.appendChild(copia);
       el.setAttribute('data-drag-lugar', '');
-      cont.setAttribute('data-arrastando', '');
-      document.documentElement.setAttribute('data-arrastando', '');
       // O estado de partida precisa ir pra tela antes: é dele que a peça "sai do lugar".
       void copia.offsetWidth;
       copia.setAttribute('data-na-mao', '');
@@ -320,8 +342,9 @@ export function usePressDrag(
     const abrir = (g: Gesto) => {
       const el = g.el;
       if (!container.current?.contains(el)) return;
-      el.removeAttribute('data-drag-tocando');
-      g.fechar = opcoesRef.current.aoSegurar?.(el.dataset.dragKey ?? '', el) ?? null;
+      const caixa = (g.mao?.copia ?? el).getBoundingClientRect();
+      g.fechar = opcoesRef.current.aoSegurar?.(el.dataset.dragKey ?? '', el, caixa) ?? null;
+      baixar(el);
       if (!g.fechar) return;
       // A peça agora está grande no meio da tela: a da mão, por cima, seria uma segunda.
       if (g.mao) g.mao.copia.style.visibility = 'hidden';
@@ -337,11 +360,16 @@ export function usePressDrag(
       f('keydown', tecla as EventListener, true);
     };
 
+    const baixar = (el: HTMLElement) => {
+      el.removeAttribute('data-drag-tocando');
+      el.removeAttribute('data-drag-erguida');
+    };
+
     const encerrar = (g: Gesto) => {
       clearTimeout(g.timer);
       clearTimeout(g.timerDeSegurar);
       if (g.mao) cancelAnimationFrame(g.mao.quadro);
-      g.el.removeAttribute('data-drag-tocando');
+      baixar(g.el);
       gesto.current = null;
       ouvir(false);
     };
@@ -420,7 +448,10 @@ export function usePressDrag(
         else if (saiu) return encerrar(g);
         if (!g.mao) return;
       }
-      if (saiu) g.mao.andou = true;
+      if (saiu) {
+        g.mao.andou = true;
+        comecouAMover(g.mao);
+      }
       seguir(g);
     };
     const soltar = (e: PointerEvent) => {
@@ -469,7 +500,13 @@ export function usePressDrag(
         gesto.current = g;
         if (!g.mouse) {
           el.setAttribute('data-drag-tocando', '');
-          if (!fixa) g.timer = setTimeout(() => pegar(g), ESPERA_MS);
+          // A que não se move sobe no lugar dela: sem isso, nada diria que ela também está respondendo.
+          g.timer = setTimeout(() => {
+            opcoesRef.current.aoPreparar?.(el);
+            if (!fixa) return pegar(g);
+            el.removeAttribute('data-drag-tocando');
+            el.setAttribute('data-drag-erguida', '');
+          }, ESPERA_MS);
         }
         if (opcoesRef.current.aoSegurar) g.timerDeSegurar = setTimeout(() => abrir(g), SEGURAR_MS);
         ouvir(true);
@@ -502,7 +539,8 @@ export function usePressDrag(
         // O clique direito é o segurar de quem está no mouse. Sem `aoSegurar`, é o menu normal.
         if (!opcoesRef.current.aoSegurar) return;
         acoes.current?.abandonar();
-        if (opcoesRef.current.aoSegurar(key, e.currentTarget as HTMLElement)) e.preventDefault();
+        const el = e.currentTarget as HTMLElement;
+        if (opcoesRef.current.aoSegurar(key, el, el.getBoundingClientRect())) e.preventDefault();
       },
     }),
     []

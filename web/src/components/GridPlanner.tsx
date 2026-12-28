@@ -32,8 +32,8 @@ import { useScheduler } from '@/store';
 import { IdeaSidebar } from './IdeaSidebar';
 import { InstagramProfileHeader } from './InstagramProfileHeader';
 import { PerfilSemConta } from './PerfilSemConta';
-import { PecaGrande } from './PecaGrande';
-import type { PecaAberta } from './PecaGrande';
+import { PecaGrande, prepararPeca } from './PecaGrande';
+import type { ControleDaPeca } from './PecaGrande';
 import { useExcluirPost } from './ExcluirPostDialog';
 import { useMandarPraFila } from './PraFila';
 import type { FormatoCriar } from './InstagramProfileHeader';
@@ -235,23 +235,18 @@ export function GridPlanner({
   }
   // SEGURAR PARADO abre a peça grande, com o que dá pra fazer com ela (ver PecaGrande). Mexeu, volta a ser
   // arraste. Vale também pro publicado, que não se move, e pra aba Reels, que não reordena.
-  const [grande, setGrande] = useState<PecaAberta | null>(null);
-  const [grandeAberta, setGrandeAberta] = useState(false);
-  function abrirGrande(key: string, el: HTMLElement) {
+  const grande = useRef<ControleDaPeca>(null);
+  function abrirGrande(key: string, el: HTMLElement, caixa: DOMRect) {
     const tile = [...tiles, ...reelTiles].find((t) => t.key === key);
-    if (!tile) return null;
-    const { left, top, width, height } = el.getBoundingClientRect();
-    setGrande({ tile, caixa: { left, top, width, height } });
-    setGrandeAberta(true);
-    return () => setGrandeAberta(false);
+    return (tile && grande.current?.abrir(tile, el, caixa)) ?? null;
   }
-  const arraste = usePressDrag(mover, { motivoDaFixa: MOTIVO_DO_PUBLICADO, aoSegurar: abrirGrande });
-  const segurarNosReels = usePressDrag(() => false, { aoSegurar: abrirGrande });
+  const aoSegurar = { aoSegurar: abrirGrande, aoPreparar: prepararPeca };
+  const arraste = usePressDrag(mover, { motivoDaFixa: MOTIVO_DO_PUBLICADO, ...aoSegurar });
+  const segurarNosReels = usePressDrag(() => false, aoSegurar);
   const { mandar, seletor } = useMandarPraFila();
   const { excluir, confirmacao } = useExcluirPost();
 
   function fazer(opcao: Opcao, tile: Tile) {
-    setGrandeAberta(false);
     if (opcao === 'instagram') {
       const link = linkDaPeca(tile);
       if (link) window.open(link, '_blank', 'noopener,noreferrer');
@@ -607,7 +602,8 @@ export function GridPlanner({
         aria-label={igAccount ? `Perfil de ${igAccount.display_name}` : 'Sua grade'}
         className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-card max-sm:border-t sm:mx-auto sm:max-w-xl sm:rounded-2xl sm:border-2 sm:border-brand sm:shadow-[4px_4px_0_0_var(--brand)] lg:mx-0 lg:w-[440px] lg:max-w-none lg:shrink-0 xl:w-[480px]"
       >
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        {/* A folga no fim é pro Novo da barra de baixo, que sobe e taparia a data da peça do meio. */}
+        <div className="min-h-0 flex-1 overflow-y-auto max-sm:pb-6">
           {/* A barra do topo fica PRESA, as abas não. No app as duas ficam, mas aqui a barra do
               próprio ATENTA já ocupa o alto da tela, e no celular as duas juntas comeriam um terço
               dela. Das duas, a que precisa estar à mão no fundo da grade é esta: é nela que mora o
@@ -752,7 +748,7 @@ export function GridPlanner({
         </Card>
       )}
 
-      <PecaGrande peca={grande} aberta={grandeAberta} onFechar={() => setGrandeAberta(false)} onOpcao={fazer} />
+      <PecaGrande ref={grande} onOpcao={fazer} />
       {seletor}
       {confirmacao}
     </div>

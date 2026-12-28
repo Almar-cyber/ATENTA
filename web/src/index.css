@@ -130,6 +130,13 @@
    computador e no Android sem recorte são zero, e nada muda.
    Vai na raiz de cada tela inteira (o app, a de entrar). O fundo continua indo de borda a borda,
    que é o que faz a barra de status ter a cor da tela e não uma faixa preta. */
+/* Quanto a barra de navegação ocupa no pé da tela, com o Novo que sobe pra fora dela. O aviso (main.tsx) soma
+   isto. Zero onde ela não existe: a partir de 1024px, na tela de entrar. */
+:root { --barra-inferior: 0px; }
+@media (width < 64rem) {
+  :root:has([data-barra-inferior]) { --barra-inferior: 5rem; }
+}
+
 @utility area-segura {
   padding-top: env(safe-area-inset-top);
   padding-right: env(safe-area-inset-right);
@@ -186,6 +193,12 @@ a[data-drag-key] { -webkit-user-drag: none; }
   scale: 0.96;
   transition: scale 140ms ease-out 40ms;
 }
+/* Segurada parada, a que não se move sobe no lugar: é o primeiro pedaço de ela crescer até abrir. */
+[data-drag-erguida] {
+  z-index: 2;
+  scale: 1.06;
+  transition: scale 140ms ease-out;
+}
 /* As outras abrindo espaço. */
 [data-arrastando] [data-drag-key] {
   transition: translate var(--arraste-ms) cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -230,6 +243,7 @@ html[data-arrastando],
 html[data-arrastando] * { cursor: grabbing !important; }
 @media (prefers-reduced-motion: reduce) {
   [data-drag-tocando],
+  [data-drag-erguida],
   [data-arrastando] [data-drag-key],
   [data-drag-fixa],
   [data-drag-copia] { transition: none; }
