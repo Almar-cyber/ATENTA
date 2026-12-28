@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildReelTiles, buildTiles } from '../web/src/lib/gridTiles.js';
+import { buildReelTiles, buildTiles, soDaConta, topoDaGrade } from '../web/src/lib/gridTiles.js';
 import type { Post, PostStatus, Target } from '../web/src/lib/types.js';
 import type { FeedItem } from '../web/src/lib/api.js';
 
@@ -349,5 +349,44 @@ describe('buildReelTiles — a aba Reels do perfil', () => {
       [item('ig-foto', '2026-09-01T10:00:00Z')]
     );
     expect(tiles).toHaveLength(0);
+  });
+});
+
+describe('topoDaGrade — o perfil em miniatura no Painel', () => {
+  const noAr = (id: string, at: string) =>
+    post(id, at, [target({ id: `t-${id}`, status: 'published', published_at: at, external_post_id: `ig-${id}` })]);
+
+  it('sem nada planejado, a próxima peça tem o primeiro lugar', () => {
+    const tiles = buildTiles([noAr('a', '2026-09-01T10:00:00Z'), noAr('b', '2026-09-02T10:00:00Z')], semFeed, []);
+    const topo = topoDaGrade(tiles, 3);
+    expect(topo[0]).toBe('proxima');
+    expect(topo.slice(1).map((t) => (typeof t === 'string' ? t : t.domainId))).toEqual(['b', 'a']);
+  });
+
+  it('com algo na fila, é ele que aparece na frente, sem lugar vago', () => {
+    const tiles = buildTiles([noAr('a', '2026-09-01T10:00:00Z'), post('fila', '2026-09-20T10:00:00Z', [target()])], semFeed, []);
+    const topo = topoDaGrade(tiles, 3);
+    expect(topo.map((t) => (typeof t === 'string' ? t : t.domainId))).toEqual(['fila', 'a', 'vazio']);
+  });
+
+  it('perfil vazio ainda parece uma grade', () => {
+    expect(topoDaGrade([], 6)).toEqual(['proxima', 'vazio', 'vazio', 'vazio', 'vazio', 'vazio']);
+  });
+
+  it('não passa do número de lugares', () => {
+    const muitos = Array.from({ length: 9 }, (_, i) => noAr(`p${i}`, `2026-09-0${i + 1}T10:00:00Z`));
+    expect(topoDaGrade(buildTiles(muitos, semFeed, []), 6)).toHaveLength(6);
+  });
+});
+
+describe('soDaConta — uma grade é um perfil', () => {
+  it('tira os destinos de outra conta e o post que só tinha eles', () => {
+    const posts = [
+      post('os-dois', '2026-09-01T10:00:00Z', [target({ id: 't1' }), target({ id: 't2', account_id: 'a2' })]),
+      post('so-do-outro', '2026-09-02T10:00:00Z', [target({ id: 't3', account_id: 'a2' })]),
+    ];
+    const meus = soDaConta(posts, 'a1');
+    expect(meus.map((p) => p.id)).toEqual(['os-dois']);
+    expect(meus[0].targets.map((t) => t.id)).toEqual(['t1']);
   });
 });

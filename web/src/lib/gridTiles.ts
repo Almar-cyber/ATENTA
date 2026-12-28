@@ -185,3 +185,29 @@ export function buildReelTiles(posts: Post[], feed: FeedItem[]): Tile[] {
   }
   return buildTiles(soReels, feed, []).filter((tile) => tile.kind !== 'feed' || tile.item.is_reel);
 }
+
+/**
+ * Só os destinos de UMA conta: `buildTiles` filtra por rede, não por conta. Com dois Instagrams, os dois
+ * perfis caíam no mesmo quadriculado, desenhando um feed que nenhum dos dois vai ter.
+ */
+export function soDaConta(posts: Post[], accountId: string): Post[] {
+  const out: Post[] = [];
+  for (const post of posts) {
+    const targets = post.targets.filter((t) => t.account_id === accountId);
+    if (targets.length) out.push({ ...post, targets });
+  }
+  return out;
+}
+
+/**
+ * Os primeiros `lugares` da grade, pro cartão do Painel.
+ *
+ * `'proxima'` entra na frente quando a primeira peça já está no ar: nada novo está planejado, e o lugar
+ * vago é onde a próxima vai cair. Se o topo já é algo que ainda vai sair, ele fala por si. `'vazio'`
+ * completa a fileira de quem tem pouca coisa, senão a grade não parece uma grade.
+ */
+export function topoDaGrade(tiles: Tile[], lugares: number): (Tile | 'proxima' | 'vazio')[] {
+  const topo: (Tile | 'proxima' | 'vazio')[] = tiles[0]?.movable ? [...tiles] : ['proxima', ...tiles];
+  while (topo.length < lugares) topo.push('vazio');
+  return topo.slice(0, lugares);
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { motion } from 'motion/react';
-import { CalendarPlus, Clapperboard, Grid3x3, HelpCircle, ImagePlus, ImageIcon, Layers, Lightbulb, Loader2, PenLine, Plus, Undo2, X } from 'lucide-react';
+import { CalendarPlus, Clapperboard, Grid3x3, HelpCircle, ImagePlus, ImageIcon, Layers, Lightbulb, Loader2, Plus, Undo2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Account, GridPreview, Post, Target } from '@/lib/types';
 import { ALLOWED_MIME_TYPES, isVideoMime } from '@/lib/platforms';
@@ -23,11 +23,13 @@ import { videoPosterUrl } from '@/lib/useMediaUrl';
 import { planGridOrder, moveItem } from '@/lib/gridOrder';
 import { usePressDrag } from '@/lib/usePressDrag';
 import { useMediaQuery } from '@/lib/useMediaQuery';
-import { buildReelTiles, buildTiles } from '@/lib/gridTiles';
+import { buildReelTiles, buildTiles, soDaConta } from '@/lib/gridTiles';
+import { lembrarPerfil, perfilDaVez, perfilLembrado } from '@/lib/perfilEscolhido';
 import { montarAnel } from '@/lib/storyRing';
 import type { Tile } from '@/lib/gridTiles';
 import type { Movable } from '@/lib/gridOrder';
 import { useScheduler } from '@/store';
+import { CapaDoPost } from './CapaDoTile';
 import { IdeaSidebar } from './IdeaSidebar';
 import { InstagramProfileHeader } from './InstagramProfileHeader';
 import { PerfilSemConta } from './PerfilSemConta';
@@ -58,10 +60,10 @@ export function GridPlanner({
     () => accounts.filter((a) => a.platform === 'instagram' && a.status === 'active'),
     [accounts]
   );
-  const [contaId, setContaId] = useState<string>('');
+  const [contaId, setContaId] = useState<string>(perfilLembrado);
   // `undefined` = nenhum Instagram ativo. A conta desativada (desconectada, só pelo histórico) não conta
   // como caída: ali foi a pessoa que quis.
-  const igAccount: Account | undefined = igAccounts.find((a) => a.id === contaId) ?? igAccounts[0];
+  const igAccount: Account | undefined = perfilDaVez(accounts, contaId);
   const caiu = accounts.some((a) => a.platform === 'instagram' && a.status === 'needs_reauth');
 
   // OS POSTS SÃO BUSCADOS AQUI, e não recebidos da Agenda. Os filtros da Agenda (status e
@@ -137,18 +139,9 @@ export function GridPlanner({
   const dragKey = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  // Só os destinos da conta escolhida chegam na montagem: `buildTiles` filtra por REDE, não por
-  // conta — com dois Instagrams, os dois perfis caíam no mesmo quadriculado.
-  const postsDaConta = useMemo(() => {
-    // Sem perfil não há de quem mostrar post: a grade fica só com as ideias.
-    if (!igAccount) return [];
-    const out: Post[] = [];
-    for (const post of posts) {
-      const targets = post.targets.filter((t) => t.account_id === igAccount.id);
-      if (targets.length) out.push({ ...post, targets });
-    }
-    return out;
-  }, [posts, igAccount?.id]);
+  // Só os destinos da conta escolhida chegam na montagem. Sem perfil não há de quem mostrar post: a
+  // grade fica só com as ideias.
+  const postsDaConta = useMemo(() => (igAccount ? soDaConta(posts, igAccount.id) : []), [posts, igAccount?.id]);
   const tiles = useMemo(() => buildTiles(postsDaConta, feed, previews), [postsDaConta, feed, previews]);
   const reelTiles = useMemo(() => buildReelTiles(postsDaConta, feed), [postsDaConta, feed]);
   // Os Stories que a grade descarta (Story nunca ocupa quadrado) viram o anel da foto. Mesma lista,
@@ -539,7 +532,13 @@ export function GridPlanner({
             {!igAccount ? (
               <span className="truncate px-2 text-base font-bold">Sua grade</span>
             ) : igAccounts.length > 1 ? (
-              <Select value={igAccount.id} onValueChange={setContaId}>
+              <Select
+                value={igAccount.id}
+                onValueChange={(id) => {
+                  setContaId(id);
+                  lembrarPerfil(id);
+                }}
+              >
                 <SelectTrigger
                   aria-label="Perfil desta grade"
                   className="h-9 min-w-0 border-0 px-2 text-base font-bold shadow-none hover:bg-muted"
@@ -682,28 +681,6 @@ function Aba({
       {rotulo}
       {!!contagem && <span className="font-normal tabular-nums tracking-normal">{contagem}</span>}
     </button>
-  );
-}
-
-/**
- * A capa de uma peça nossa. Ordem de queda: nossa cópia → capa do feed → glyph. O meio existe
- * porque a nossa cópia some depois de 30 dias (purge), e sem ele todo post com mais de um mês era
- * um quadrado cinza — numa tela cuja única função é mostrar como o feed fica.
- */
-function CapaDoPost({ target, feedThumb }: { target: Target; feedThumb?: string | null }) {
-  const m = target.media[0];
-  if (m?.public_url) {
-    return isVideoMime(m.mime_type) ? (
-      <video src={videoPosterUrl(m.public_url)} muted preload="metadata" className="size-full object-cover" />
-    ) : (
-      <img src={m.public_url} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
-    );
-  }
-  if (feedThumb) return <img src={feedThumb} alt="" loading="lazy" decoding="async" className="size-full object-cover" />;
-  return (
-    <div className="grid size-full place-items-center text-muted-foreground">
-      {target.media.length ? <ImageIcon className="size-5" /> : <PenLine className="size-5" />}
-    </div>
   );
 }
 

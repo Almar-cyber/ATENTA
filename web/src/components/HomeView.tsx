@@ -10,11 +10,13 @@ import { useScheduler } from '@/store';
 import { construirPendencias } from '@/lib/pendencias';
 import type { PainelDestino, Pendencia } from '@/lib/pendencias';
 import { primeirosPassos } from '@/lib/primeirosPassos';
+import { perfilDaVez, perfilLembrado } from '@/lib/perfilEscolhido';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ViewHeader } from '@/components/ui/view-header';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PlatformIcon } from './PlatformIcon';
+import { PerfilNoPainel } from './PerfilNoPainel';
 import { PrimeirosPassos } from './PrimeirosPassos';
 import { Thumb } from './Thumb';
 
@@ -30,9 +32,9 @@ const signed = (v: number) => (v > 0 ? `+${nf.format(v)}` : nf.format(v));
  * você acabou de agendar, já sabe quantos são. Ferramenta de publicação séria (Buffer, Later) por
  * isso mesmo não tem painel de resumo — a fila É a home.
  *
- * O que justifica um painel aqui é uma lacuna concreta: o RASCUNHO é invisível. Ele nasce com uma
- * data que o compositor inventou ("amanhã, 09:00") e some no meio da lista; passado o dia, fica pra
- * trás e ninguém mais o encontra — e rascunho nunca publica sozinho, por mais que a data chegue.
+ * O que justifica um painel aqui é uma lacuna concreta: o RASCUNHO é invisível. Ele some no meio da
+ * lista e, passado o dia, fica pra trás e ninguém mais o encontra — e rascunho nunca publica sozinho,
+ * por mais que a data chegue.
  * Cada linha daqui, portanto, é uma pendência com ação, não uma estatística.
  */
 
@@ -66,7 +68,9 @@ export function HomeView({
   // por uma fração de segundo. `metrics`/`followers` continuam locais, com poll próprio de 30s,
   // porque só esta tela e o Insights precisam deles.
   const { accounts, summary: resumo, erro: erroDoResumo } = useScheduler();
-  const [metrics, setMetrics] = useState<PostMetricRow[]>([]);
+  // `null` é "ainda não chegou". Com `[]` no lugar, abrir o Painel mostrava "Nenhuma métrica coletada
+  // ainda" por um instante, até pra quem tem centenas de posts medidos.
+  const [metrics, setMetrics] = useState<PostMetricRow[] | null>(null);
   const [followers, setFollowers] = useState<FollowerRow[]>([]);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -92,16 +96,41 @@ export function HomeView({
   }, [carregar]);
 
   const desempenho = useMemo(() => {
-    const alcance = metrics.reduce((s, m) => s + (m.reach ?? 0), 0);
-    const curtidas = metrics.reduce((s, m) => s + (m.likes ?? 0), 0);
+    const alcance = (metrics ?? []).reduce((s, m) => s + (m.reach ?? 0), 0);
+    const curtidas = (metrics ?? []).reduce((s, m) => s + (m.likes ?? 0), 0);
     const saldo = followers.reduce((s, f) => s + ((f.followers ?? 0) - (f.followers_first ?? f.followers ?? 0)), 0);
     return { alcance, curtidas, saldo, temSeguidores: followers.some((f) => f.followers != null) };
   }, [metrics, followers]);
+
+  const publicados = resumo?.por_status.published ?? metrics?.length ?? 0;
+  const saldo = desempenho.temSeguidores ? signed(desempenho.saldo) : '—';
+  // Os quatro no mesmo corpo: encolher só o que não cabe faria o maior número parecer o menos importante.
+  const numeroLongo = [n(desempenho.alcance), n(desempenho.curtidas), saldo, n(publicados)].some((v) => v.length > 6);
 
   const pendencias = useMemo(() => construirPendencias(resumo, accounts), [resumo, accounts]);
   // Enquanto faltar algum, os blocos que só teriam vazio pra mostrar saem: "Tudo em dia" seria
   // mentira, e "Nada na fila" repetiria o passo que já está na lista.
   const passos = useMemo(() => (resumo ? primeirosPassos(accounts, resumo.ja_agendou) : null), [resumo, accounts]);
+  const tudoVazio = !passos && pendencias.length === 0 && resumo?.proximos.length === 0;
+
+  const instagram = perfilDaVez(accounts, perfilLembrado());
+  const perfil = instagram && resumo && (
+    <PerfilNoPainel
+      key={instagram.id}
+      account={instagram}
+      versao={JSON.stringify([resumo.por_status, resumo.proximos.map((p) => [p.target_id, p.scheduled_for])])}
+      className={CARD_BASE}
+      onAbrir={() => onIr({ tipo: 'planejar' })}
+    />
+  );
+  const perfilAoLado = !passos && !!perfil;
+  const gradeDeNumeros = `grid grid-cols-2 gap-3 ${perfilAoLado ? '' : 'lg:grid-cols-4'}`;
+  const botaoAgendar = (
+    <Button size="lg" className="w-full sm:w-auto" onClick={onNovoPost}>
+      <Plus className="size-4" />
+      Agendar post
+    </Button>
+  );
 
   return (
     <Card className="h-full">
@@ -132,90 +161,110 @@ export function HomeView({
              ser a faixa achatada que a grade veio substituir. O módulo constante é o que faz uma
              grade parecer uma grade; sobra à direita lê-se como "são três", não como defeito. */
           <div className="mx-auto w-full max-w-[1500px] space-y-6">
-            {(pendencias.length > 0 || !passos) && (
-              <Secao titulo="Precisa de você">
-                {pendencias.length === 0 ? (
-                  <EmptyState art="comemorando" size="sm" title="Tudo em dia">
-                    Nada esperando por você — o que está na fila sai sozinho no horário marcado.
-                  </EmptyState>
-                ) : (
-                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                    {pendencias.map((p, i) => (
-                      <PendenciaCard key={p.id} p={p} i={i} onIr={() => onIr(p.destino)} />
-                    ))}
-                  </div>
+            {/* Vazio aqui é UMA LINHA, não uma ilustração grande, e os dois vazios juntos são uma linha só.
+                Antes eles enchiam a tela do celular, e "Como foi" começava logo abaixo do corte: quem tem
+                meses de números abria o Painel e via só dois desenhos. */}
+            {tudoVazio ? (
+              <EmptyState art="comemorando" size="linha" title="Tudo em dia" action={botaoAgendar}>
+                Nada esperando por você, e nada na fila.
+              </EmptyState>
+            ) : (
+              <>
+                {(pendencias.length > 0 || !passos) && (
+                  <Secao titulo="Precisa de você">
+                    {pendencias.length === 0 ? (
+                      <EmptyState art="comemorando" size="linha" title="Tudo em dia">
+                        Nada esperando por você.
+                      </EmptyState>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                        {pendencias.map((p, i) => (
+                          <PendenciaCard key={p.id} p={p} i={i} onIr={() => onIr(p.destino)} />
+                        ))}
+                      </div>
+                    )}
+                  </Secao>
                 )}
-              </Secao>
+
+                {passos && (
+                  <Secao titulo="Primeiros passos">
+                    <PrimeirosPassos
+                      passos={passos}
+                      perfil={perfil}
+                      onConectar={() => onIr({ tipo: 'conexoes' })}
+                      onAgendar={onNovoPost}
+                      onPlanejar={() => onIr({ tipo: 'planejar' })}
+                    />
+                  </Secao>
+                )}
+              </>
             )}
 
-            {passos && (
-              <Secao titulo="Primeiros passos">
-                <PrimeirosPassos
-                  passos={passos}
-                  onConectar={() => onIr({ tipo: 'conexoes' })}
-                  onAgendar={onNovoPost}
-                  onPlanejar={() => onIr({ tipo: 'planejar' })}
-                />
-              </Secao>
-            )}
+            {/* O PERFIL VEM LOGO DEPOIS DAS PENDÊNCIAS, antes da fila: é ele que mostra pra que serve o resto,
+                e embaixo dela saía da tela do celular assim que houvesse um post agendado. O que está na
+                fila aparece nele também, com etiqueta. No computador, a fila e os números ficam ao lado.
+                Nos primeiros passos ele já está junto deles (`PrimeirosPassos`). */}
+            <div className={perfilAoLado ? 'grid gap-6 md:grid-cols-[20rem_minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)]' : undefined}>
+              {perfilAoLado && <Secao titulo="Seu perfil">{perfil}</Secao>}
 
-            {(resumo.proximos.length > 0 || !passos) && (
-              <Secao titulo="Sai a seguir">
-                {resumo.proximos.length === 0 ? (
-                  <EmptyState
-                    art="tranquilo"
-                    size="sm"
-                    title="Nada na fila"
-                    action={
-                      <Button size="lg" onClick={onNovoPost}>
-                        <Plus className="size-4" />
-                        Agendar post
-                      </Button>
-                    }
-                  >
-                    O que você agendar aparece aqui, na ordem em que vai sair.
-                  </EmptyState>
-                ) : (
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                    {resumo.proximos.map((p, i) => (
-                      <ProximoCard key={p.target_id} p={p} i={i} onAbrir={() => onAbrirPost(p.post_id, p.target_id)} />
-                    ))}
-                  </div>
+              <div className="min-w-0 space-y-6">
+                {(resumo.proximos.length > 0 || (!passos && !tudoVazio)) && (
+                  <Secao titulo="Sai a seguir">
+                    {resumo.proximos.length === 0 ? (
+                      <EmptyState art="tranquilo" size="linha" title="Nada na fila" action={botaoAgendar}>
+                        O que você agendar aparece aqui.
+                      </EmptyState>
+                    ) : (
+                      <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 ${perfilAoLado ? 'md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5' : 'lg:grid-cols-5'}`}>
+                        {resumo.proximos.map((p, i) => (
+                          <ProximoCard key={p.target_id} p={p} i={i} onAbrir={() => onAbrirPost(p.post_id, p.target_id)} />
+                        ))}
+                      </div>
+                    )}
+                  </Secao>
                 )}
-              </Secao>
-            )}
 
-            {(metrics.length > 0 || !passos) && (
-              <Secao titulo="Como foi">
-                {/* Sem nenhuma métrica ainda, três zeros dizem "seus posts não renderam nada" — que é
-                    falso e desanimador. Uma linha convidando pro Insights é honesta. */}
-                {metrics.length === 0 ? (
-                  <LinhaInsights onIr={() => onIr({ tipo: 'insights' })}>
-                    Nenhuma métrica coletada ainda.
-                  </LinhaInsights>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                      <Numero icone={<Eye className="size-4" />} rotulo="Alcance" valor={n(desempenho.alcance)} />
-                      <Numero icone={<Heart className="size-4" />} rotulo="Curtidas" valor={n(desempenho.curtidas)} />
-                      <Numero
-                        icone={desempenho.saldo < 0 ? <TrendingDown className="size-4" /> : <TrendingUp className="size-4" />}
-                        rotulo="Saldo de seguidores"
-                        valor={desempenho.temSeguidores ? signed(desempenho.saldo) : '—'}
-                      />
-                      <Numero
-                        icone={<Send className="size-4" />}
-                        rotulo="Publicações"
-                        valor={n(resumo.por_status.published ?? metrics.length)}
-                      />
-                    </div>
-                    <LinhaInsights onIr={() => onIr({ tipo: 'insights' })}>
-                      Somando tudo o que já foi publicado.
-                    </LinhaInsights>
-                  </div>
+                {(!passos || (metrics?.length ?? 0) > 0) && (
+                  <Secao titulo="Como foi">
+                    {/* Sem nenhuma métrica ainda, três zeros dizem "seus posts não renderam nada" — que é
+                        falso e desanimador. Uma linha convidando pro Insights é honesta. */}
+                    {!metrics ? (
+                      <div className={gradeDeNumeros} role="status" aria-label="Carregando os números">
+                        {[0, 1, 2, 3].map((i) => (
+                          <div key={i} className="h-36 animate-pulse rounded-xl bg-muted" />
+                        ))}
+                      </div>
+                    ) : metrics.length === 0 ? (
+                      <LinhaInsights onIr={() => onIr({ tipo: 'insights' })}>
+                        Nenhuma métrica coletada ainda.
+                      </LinhaInsights>
+                    ) : (
+                      <div className="space-y-3">
+                        <div className={gradeDeNumeros}>
+                          <Numero icone={<Eye className="size-4" />} rotulo="Alcance" valor={n(desempenho.alcance)} longo={numeroLongo} />
+                          <Numero icone={<Heart className="size-4" />} rotulo="Curtidas" valor={n(desempenho.curtidas)} longo={numeroLongo} />
+                          <Numero
+                            icone={desempenho.saldo < 0 ? <TrendingDown className="size-4" /> : <TrendingUp className="size-4" />}
+                            rotulo="Saldo de seguidores"
+                            valor={saldo}
+                            longo={numeroLongo}
+                          />
+                          <Numero
+                            icone={<Send className="size-4" />}
+                            rotulo="Publicações"
+                            valor={n(publicados)}
+                            longo={numeroLongo}
+                          />
+                        </div>
+                        <LinhaInsights onIr={() => onIr({ tipo: 'insights' })}>
+                          Somando tudo o que já foi publicado.
+                        </LinhaInsights>
+                      </div>
+                    )}
+                  </Secao>
                 )}
-              </Secao>
-            )}
+              </div>
+            </div>
           </div>
         )}
       </CardContent>
@@ -334,14 +383,30 @@ function Secao({ titulo, className, children }: { titulo: string; className?: st
  * piso fixo só servia pra criar um vão de ar no meio dos que têm texto curto — foi exatamente o
  * que aconteceu com 13rem. Quem dá presença ao card é o corpo do número, não o espaço vazio.
  */
-function Numero({ icone, rotulo, valor }: { icone: ReactNode; rotulo: string; valor: string }) {
+function Numero({
+  icone,
+  rotulo,
+  valor,
+  longo,
+}: {
+  icone: ReactNode;
+  rotulo: string;
+  valor: string;
+  /** Algum dos números da fileira passa de 6 caracteres, que é o que cabe em corpo grande no celular. */
+  longo: boolean;
+}) {
   return (
     <div className="flex h-full flex-col items-start gap-3 rounded-xl border-2 border-brand bg-card p-4 shadow-[3px_3px_0_0_var(--brand)]">
       <span className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary text-accent-foreground">
         {icone}
       </span>
       <span className="mt-auto block leading-none">
-        <span className="block text-4xl font-bold tabular-nums">{valor}</span>
+        {/* Em tela estreita o corpo acompanha a largura: o cartão tem meia tela, e o número não quebra. */}
+        <span
+          className={`block font-bold tabular-nums lg:text-4xl ${longo ? 'text-[min(1.5rem,5.6vw)]' : 'text-[min(2.25rem,8.8vw)]'}`}
+        >
+          {valor}
+        </span>
         <span className="mt-1.5 block text-sm font-semibold leading-tight">{rotulo}</span>
       </span>
     </div>

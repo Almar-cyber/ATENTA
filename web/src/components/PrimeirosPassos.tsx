@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import type { Passo } from '@/lib/primeirosPassos';
 import { Button } from '@/components/ui/button';
@@ -12,11 +13,14 @@ import { Button } from '@/components/ui/button';
  */
 export function PrimeirosPassos({
   passos,
+  perfil,
   onConectar,
   onAgendar,
   onPlanejar,
 }: {
   passos: Passo[];
+  /** A grade do Instagram recém-conectado, no lugar do convite de quem ainda não conectou. */
+  perfil?: ReactNode;
   onConectar: () => void;
   onAgendar: () => void;
   onPlanejar: () => void;
@@ -67,6 +71,8 @@ export function PrimeirosPassos({
           ))}
         </ol>
       </div>
+
+      {perfil && <div className="md:max-lg:max-w-sm">{perfil}</div>}
 
       {semRede && (
         <div className="flex flex-col items-start rounded-xl border-2 border-dashed border-border p-4 sm:p-5">
