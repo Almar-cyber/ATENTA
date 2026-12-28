@@ -350,5 +350,6 @@ e `/privacy`, que são acessados por quem não tem como apresentar credencial.
 | Primeiros passos do Painel | `web/src/lib/primeirosPassos.ts` |
 | Em que tela o app abre, e qual perfil o Planejar mostra | `web/src/lib/perfilEscolhido.ts` |
 | Matemática de reordenação da grade | `web/src/lib/gridOrder.ts` |
+| O que cada dia do calendário mostra, e a hora sugerida ao criar nele | `web/src/lib/calendario.ts` |
 | O que dá pra fazer ao segurar uma peça da grade | `web/src/lib/opcoesDaPeca.ts` |
 | Design system visual | [`web/design.md`](web/design.md) |
