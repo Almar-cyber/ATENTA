@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { toast } from 'sonner';
+import { aviso, textoDoErro } from '@/lib/aviso';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
@@ -8,13 +8,15 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useScheduler } from '@/store';
-import { onPrefill, onPrefillDate, onEdit, onPrefillMedia } from '@/lib/composer-bus';
-import { createPost, fetchMediaFile, updatePost, uploadMedia } from '@/lib/api';
+import { onPrefill, onPrefillDate, onEdit, onPrefillMedia, onCompose } from '@/lib/composer-bus';
+import { createPost, fetchMediaFile, getPostInteiro, updatePost, uploadMedia } from '@/lib/api';
+import { STORY_GAP_MINUTES, criarSequenciaDeStories, subirFila } from '@/lib/stories';
 import type { CreatePostPayload } from '@/lib/api';
 import { fmtBytes, fmtDateTime, fmtDuration, isoToLocalInput, localToIso } from '@/lib/format';
 import { readMediaMetadata } from '@/lib/mediaMetadata';
+import { podeEditar } from '@/lib/opcoesDaPeca';
 import { useMediaUrl } from '@/lib/useMediaUrl';
-import type { QueuedMedia } from '@/lib/types';
+import type { Post, QueuedMedia } from '@/lib/types';
 import {
   ALLOWED_MIME_TYPES,
   INSTAGRAM_STORY_VIDEO_LIMITS,
@@ -45,22 +47,9 @@ import { SchedulePicker } from './SchedulePicker';
 import { ComposerHints } from './ComposerHints';
 import type { Hint } from './ComposerHints';
 import { EmptyState } from '@/components/ui/empty-state';
+import { InlineAlert } from '@/components/ui/inline-alert';
 import { PlatformIcon } from './PlatformIcon';
 import { TagPicker } from './TagPicker';
-
-// Data reservada pro rascunho salvo sem horário definido: amanhã, 09:00.
-function defaultDraftSlot(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  d.setHours(9, 0, 0, 0);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T09:00`;
-}
-
-// Intervalo entre os Stories de uma sequência. O poller varre a cada 10min e publica em lote; sem
-// um espaçamento no `scheduled_for`, a ordem em que apareceriam no perfil seria a da consulta, não
-// a da fila de mídia.
-const STORY_GAP_MINUTES = 1;
 
 function newKey() {
   return crypto.randomUUID();
@@ -103,6 +92,10 @@ export function PostComposer({
   // Reel de teste: '' = Reel comum. Guardado à parte de `formats` porque NÃO é um formato — é uma
   // opção do Reel (mesmo `media_type`, um `trial_params` a mais). Ver INSTAGRAM_TRIAL_GRADUATIONS.
   const [igTrial, setIgTrial] = useState('');
+  // Story que VOCÊ posta no app: o poller não publica, e na hora marcada o sino e o Painel avisam.
+  // Opção do Story e não formato, pelo mesmo critério do Reel de teste: não muda o media_type. Existe
+  // porque a API não põe música, figurinha nem link num Story, e o app põe.
+  const [igPostaNoApp, setIgPostaNoApp] = useState(false);
   const isReel = formats.instagram === 'reel';
   const [ytPrivacy, setYtPrivacy] = useState('');
   const [pinBoard, setPinBoard] = useState('');
@@ -117,8 +110,18 @@ export function PostComposer({
    *  conteúdo, não da rede onde ele sai. */
   const [tagId, setTagId] = useState<string | null>(null);
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
+  // Erros ficam no editor, junto do que os causou: o de arquivo embaixo da mídia, o do envio em cima do
+  // botão. No pé da tela eles tapariam justamente o botão de tentar de novo.
+  const [erroDaMidia, setErroDaMidia] = useState<string | null>(null);
+  const [erroDoEnvio, setErroDoEnvio] = useState<string | null>(null);
+  /** O que muda no texto quando se edita um rascunho: salvar não agenda, e a hora de um quadro sem data
+   *  vale pra sequência toda. Só tem sentido com `editingPostId`. */
+  const [editando, setEditando] = useState({ rascunho: false, sequenciaSemData: false });
   const [activeTab, setActiveTab] = useState<string>('all');
   const [pickerOpen, setPickerOpen] = useState(false);
+  /** Quantas vezes a pessoa tentou agendar com algo faltando. Acima de zero, o que falta fica vermelho. */
+  const [tentativas, setTentativas] = useState(0);
+  const formRef = useRef<HTMLDivElement>(null);
   // Capa do vídeo: imagem própria (YouTube/Instagram) ou frame do vídeo em segundos (TikTok/IG).
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverSeconds, setCoverSeconds] = useState('');
@@ -143,6 +146,7 @@ export function PostComposer({
       setTagId(post.tag?.id ?? null);
       setFormats((f) => ({ ...f, instagram: igFormatOf(target.options) ?? 'post' }));
       setIgTrial(igTrialOf(target.options) ?? '');
+      setIgPostaNoApp(target.options?.lembrete === true);
       setFormatTouched(true);
       setQueue(
         (target.media ?? []).map((m) => ({
@@ -156,7 +160,6 @@ export function PostComposer({
           height: m.height ?? undefined,
         }))
       );
-      toast.success('Post duplicado — escolha uma nova data.');
       onRequestOpen?.();
     });
   }, []);
@@ -169,21 +172,52 @@ export function PostComposer({
   // continua lá quando ela reabrir, que é o comportamento esperado de um compositor que não desmonta.
   const estavaAberto = useRef(false);
   useEffect(() => {
-    if (estavaAberto.current && !aberto && editingPostId) {
-      setEditingPostId(null);
-      resetForm();
+    if (estavaAberto.current && !aberto) {
+      // Reabrir é começar de novo: a cobrança da tentativa anterior não vem junto.
+      setTentativas(0);
+      if (editingPostId) {
+        setEditingPostId(null);
+        resetForm();
+      }
     }
     estavaAberto.current = !!aberto;
   }, [aberto, editingPostId]);
 
+  // Tentou agendar com algo faltando: leva até o primeiro aviso, que no celular costuma estar fora da
+  // tela, acima do botão. Num efeito, porque o aviso só fica vermelho depois do render.
+  useEffect(() => {
+    if (!tentativas) return;
+    formRef.current?.querySelector('[data-problema]')?.scrollIntoView({ block: 'center' });
+  }, [tentativas]);
+
   // Load an existing post into the form for in-place editing ("editar"), across ALL its targets
   // — unlike onPrefill (duplicar) above, which only prefills from the single target clicked.
+  //
+  // O POST É BUSCADO DE NOVO, inteiro. Quem pediu pode ter só metade: o Planejar lista só os destinos do
+  // Instagram daquele perfil, e a Agenda só os do filtro ligado. Como salvar refaz os destinos a partir
+  // do que está marcado aqui, editar pela grade um post de Instagram e Facebook apagava o do Facebook,
+  // sem nada na tela dizendo.
+  const pedidoDeEdicao = useRef(0);
   useEffect(() => {
-    return onEdit(({ post }) => {
+    return onEdit(async (pedido) => {
+      const este = ++pedidoDeEdicao.current;
+      let post: Post;
+      try {
+        post = await getPostInteiro(pedido.post.id);
+      } catch (err) {
+        return aviso.erro(err);
+      }
+      if (este !== pedidoDeEdicao.current) return;
+      // O servidor recusaria só no fim, com o formulário todo preenchido.
+      if (!podeEditar(post)) return aviso.erro('Este post já saiu em uma das redes, e por isso não dá mais pra editar.');
       setEditingPostId(post.id);
+      setEditando({
+        rascunho: post.targets.every((t) => t.status !== 'queued'),
+        sequenciaSemData: post.sem_data && post.targets.some((t) => typeof t.options?.sequencia === 'string'),
+      });
       setTitle(post.title ?? '');
       setBody(post.body ?? '');
-      setScheduledLocal(isoToLocalInput(post.scheduled_for));
+      setScheduledLocal(post.sem_data ? '' : isoToLocalInput(post.scheduled_for));
       setSelected(new Set(post.targets.map((t) => t.account_id)));
       setYtPrivacy((post.targets.find((t) => t.platform === 'youtube')?.options?.privacyStatus as string) ?? '');
       setPinBoard((post.targets.find((t) => t.platform === 'pinterest')?.options?.board_id as string) ?? '');
@@ -194,6 +228,7 @@ export function PostComposer({
         instagram: igFormatOf(post.targets.find((t) => t.platform === 'instagram')?.options) ?? 'post',
       }));
       setIgTrial(igTrialOf(post.targets.find((t) => t.platform === 'instagram')?.options) ?? '');
+      setIgPostaNoApp(post.targets.find((t) => t.platform === 'instagram')?.options?.lembrete === true);
       setFormatTouched(true);
       setQueue(
         (post.targets[0]?.media ?? []).map((m) => ({
@@ -212,7 +247,6 @@ export function PostComposer({
           post.targets.filter((t) => t.caption_override != null).map((t) => [t.account_id, t.caption_override as string])
         )
       );
-      toast.success('Editando post — altere e salve.');
       onRequestOpen?.();
     });
   }, []);
@@ -238,9 +272,6 @@ export function PostComposer({
       );
       if (ideia.body) setBody(ideia.body);
       setTagId(ideia.tagId ?? null);
-      toast.success(
-        ideia.media ? 'Ideia carregada — escolha conta e data.' : 'Texto da ideia carregado — falta a arte, a conta e a data.'
-      );
       onRequestOpen?.();
     });
   }, []);
@@ -249,6 +280,21 @@ export function PostComposer({
   useEffect(() => {
     return onPrefillDate((local) => {
       setScheduledLocal(local);
+      onRequestOpen?.();
+    });
+  }, []);
+
+  // Tocou na foto do perfil, no Planejar, e escolheu Post, Reel ou Story: conta e formato já vêm
+  // decididos. O resto do que estiver no formulário FICA — é o mesmo compositor que não desmonta,
+  // e um rascunho meio escrito não pode sumir porque a pessoa entrou por outra porta.
+  // `formatTouched` liga pra o formato escolhido não ser trocado por anexar um vídeo depois.
+  useEffect(() => {
+    return onCompose(({ accountId, format }) => {
+      setSelected(new Set([accountId]));
+      setFormats((f) => ({ ...f, instagram: format }));
+      setFormatTouched(true);
+      setIgTrial('');
+      setIgPostaNoApp(false);
       onRequestOpen?.();
     });
   }, []);
@@ -265,8 +311,8 @@ export function PostComposer({
       accepted.push(file);
     });
     if (rejected.length) {
-      toast.error(`Não suportado: ${rejected.join(', ')}. Use JPEG, PNG, MP4 ou MOV — RAW de câmera precisa ser exportado antes.`);
-    }
+      setErroDaMidia(`Não suportado: ${rejected.join(', ')}. Use JPEG, PNG, MP4 ou MOV — RAW de câmera precisa ser exportado antes.`);
+    } else setErroDaMidia(null);
     if (fileRef.current) fileRef.current.value = '';
     if (accepted.length === 0) return;
     const add: QueuedMedia[] = await Promise.all(
@@ -291,6 +337,7 @@ export function PostComposer({
   // Replaces the media in one carousel slot without disturbing the others' order — distinct
   // from remove+re-add, which would drop the new file at the end of the queue instead.
   async function replaceMedia(key: string, file: File) {
+    setErroDaMidia(null);
     const meta = await readMediaMetadata(file);
     setQueue((q) => q.map((item) => (item.key === key ? { key: newKey(), file, name: file.name, mime_type: file.type, ...meta } : item)));
   }
@@ -305,8 +352,9 @@ export function PostComposer({
       try {
         const file = await fetchMediaFile(item.assetId, item.name || 'midia.jpg');
         setQueue((q) => q.map((i) => (i.key === key ? { ...i, file } : i)));
+        setErroDaMidia(null);
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : String(err));
+        setErroDaMidia(textoDoErro(err));
         return;
       }
     }
@@ -330,6 +378,8 @@ export function PostComposer({
   }
 
   function resetForm() {
+    setErroDaMidia(null);
+    setErroDoEnvio(null);
     setTitle('');
     setBody('');
     setScheduledLocal('');
@@ -337,6 +387,7 @@ export function PostComposer({
     setQueue([]);
     setFormats({ instagram: 'post', youtube: 'video' });
     setFormatTouched(false);
+    setIgPostaNoApp(false);
     setYtPrivacy('');
     setPinBoard('');
     setTiktokPrivacy('');
@@ -345,6 +396,7 @@ export function PostComposer({
     setCoverSeconds('');
     setCropQueue([]);
     setTagId(null);
+    setTentativas(0);
   }
 
   const selectedAccounts = useMemo(
@@ -388,6 +440,11 @@ export function PostComposer({
   // só ela. Se a conta da aba for desmarcada, cai de volta pra 'all'.
   const activeAccount = activeTab === 'all' ? null : (selectedAccounts.find((a) => a.id === activeTab) ?? null);
   const tabAccounts = activeAccount ? [activeAccount] : selectedAccounts;
+  // Story não tem legenda — a API publica só a imagem/vídeo. Quando todas as contas da aba saem
+  // como Story do Instagram, o campo deixa de ser legenda e vira NOTA PRA VOCÊ: o que pôr no app
+  // (a música, o @, o link), guardada aqui e nunca mandada à Meta (o adapter não envia `caption`
+  // em container de Story). Com outra rede junto, continua legenda — pra ela.
+  const notaDoStory = isStory && tabAccounts.length > 0 && tabAccounts.every((a) => a.platform === 'instagram');
 
   // Dicas classificadas por CAMPO, pra cada aviso aparecer junto do campo que o causou (o de
   // mídia embaixo do seletor de arquivos, o de legenda embaixo do textarea) em vez de tudo
@@ -400,7 +457,13 @@ export function PostComposer({
     for (const a of tabAccounts) {
       const name = PLATFORM_LABELS[a.platform];
       const effectiveCaption = captionOverrides[a.id] ?? body;
-      const limit = PLATFORM_CAPTION_LIMITS[a.platform];
+      // Story não tem legenda: o campo vira nota (ver `notaDoStory`), e contar "0/2200" pra ela
+      // seria medir uma coisa que não vai pra lugar nenhum.
+      const storyDoIg = a.platform === 'instagram' && isStory;
+      const limit = storyDoIg ? null : PLATFORM_CAPTION_LIMITS[a.platform];
+      if (storyDoIg && effectiveCaption.trim() && tabAccounts.some((o) => !(o.platform === 'instagram'))) {
+        out.push({ field: 'caption', problem: false, text: 'A legenda não aparece no Story do Instagram' });
+      }
       if (limit != null) {
         const over = effectiveCaption.length > limit;
         out.push({
@@ -413,7 +476,7 @@ export function PostComposer({
       }
       const requires = PLATFORM_REQUIRES_MEDIA[a.platform];
       // Mesmo texto pra todas as redes que exigem mídia — assim o Set dedupe e sobra um aviso só.
-      if (requires && count === 0) out.push({ field: 'media', problem: true, text: 'Anexe um arquivo' });
+      if (requires && count === 0) out.push({ field: 'media', problem: true, falta: true, text: 'Anexe um arquivo' });
       const max = PLATFORM_MEDIA_MAX[a.platform];
       if (count > max) {
         out.push({ field: 'media', problem: true, text: `Remova ${count - max} arquivo(s) — ${name} aceita no máximo ${max}` });
@@ -429,7 +492,7 @@ export function PostComposer({
           // Story é a exceção: não existe Story em carrossel, mas dá pra publicar vários seguidos —
           // então em vez de barrar, o compositor divide em uma sequência (ver storySequence).
           if (spec.id === 'story') {
-            out.push({ field: 'media', problem: false, text: `Vão sair ${count} Stories, um a cada ${STORY_GAP_MINUTES}min` });
+            out.push({ field: 'media', problem: false, text: `Vão sair ${count} Stories em sequência, na ordem da fila` });
           } else {
             out.push({ field: 'media', problem: true, text: `Deixe um arquivo só — ${spec.label} não aceita carrossel` });
           }
@@ -494,15 +557,15 @@ export function PostComposer({
     // sem saída: o botão ficava habilitado, você abria o seletor de data, escolhia, confirmava — e
     // só ENTÃO tomava um toast de erro. Três passos pra descobrir algo que era sabido desde o
     // começo, contra os princípios "falhar na criação" e "nada de beco sem saída" (design.md §7).
-    // Como dica, ela desabilita o botão e aparece junto do campo que a causou.
+    // Como dica, ela segura o agendamento antes do seletor de data e aparece junto do campo que a causou.
     if (selectedAccounts.some((a) => a.platform === 'tiktok') && !tiktokPrivacy) {
-      out.push({ field: 'rede', problem: true, text: 'Escolha o nível de privacidade do TikTok' });
+      out.push({ field: 'rede', problem: true, falta: true, text: 'Escolha o nível de privacidade do TikTok' });
     }
 
     // Duas contas da mesma rede geravam a mesma dica duas vezes ("Instagram: 0/2200" repetido).
     const seen = new Set<string>();
     return out.filter((h) => (seen.has(h.text) ? false : (seen.add(h.text), true)));
-  }, [tabAccounts, body, queue, formats, captionOverrides, needsFeedRatio, selectedAccounts, tiktokPrivacy]);
+  }, [tabAccounts, body, queue, formats, captionOverrides, needsFeedRatio, selectedAccounts, tiktokPrivacy, isStory]);
 
   // O preview segue a aba: 'all' mostra todas as contas, uma aba de conta mostra só ela.
   const previewItems: KeyedPreviewInput[] = useMemo(
@@ -519,13 +582,12 @@ export function PostComposer({
           // A capa é o que a rede mostra parado no feed — então é ela que o preview deve mostrar,
           // não um frame do vídeo. Só pra quem aceita imagem de capa (YouTube/Instagram).
           cover: coverFile && (a.platform === 'youtube' || a.platform === 'instagram') ? coverFile : undefined,
+          quando: scheduledLocal ? localToIso(scheduledLocal) : undefined,
         },
       })),
-    [tabAccounts, body, captionOverrides, title, queue, formats, coverFile]
+    [tabAccounts, body, captionOverrides, title, queue, formats, coverFile, scheduledLocal]
   );
 
-  // Só habilita o que faz sentido no estado atual: agendar exige conta + data + nenhum problema
-  // pendente; rascunho exige apenas a conta (rascunho pula a validação de mídia, por design).
   // Quais formas de capa as contas escolhidas suportam.
   const coverImageNetworks = Array.from(
     new Set(selectedAccounts.filter((a) => a.platform === 'youtube' || a.platform === 'instagram').map((a) => PLATFORM_LABELS[a.platform]))
@@ -544,54 +606,48 @@ export function PostComposer({
   /** O Reel de teste é ajuste de rede, mas só existe quando o formato escolhido é Reel. */
   const mostrarTesteIg = isReel && selectedAccounts.some((a) => a.platform === 'instagram');
 
+  /** "Quem publica" só existe no Story: é o único formato que perde algo saindo pela API. */
+  const mostrarQuemPublicaIg = isStory && selectedAccounts.some((a) => a.platform === 'instagram');
+
   /** Alguma rede escolhida tem campo próprio? Decide se o bloco "Ajustes por rede" existe. */
   const temAjustesDeRede =
     mostrarTesteIg ||
+    mostrarQuemPublicaIg ||
     selectedAccounts.some((a) => a.platform === 'youtube' || a.platform === 'pinterest' || a.platform === 'tiktok');
 
   const hasBlockingProblem = hints.some((h) => h.problem);
   // Conta o que REALMENTE existe: `selected` pode guardar id de conta que sumiu (desconectada
   // enquanto o compositor estava aberto), e aí o botão ficava habilitado com o form vazio.
-  const canDraft = selectedAccounts.length > 0;
-  const canSchedule = canDraft && !hasBlockingProblem;
+  const temConta = selectedAccounts.length > 0;
+
+  /** Há algo pendente? Mostra o quê e devolve `true`. O botão de agendar fica ligado mesmo assim: um
+   *  botão apagado não diz o que falta, e é o toque nele que transforma a orientação em cobrança. */
+  function pendencias(): boolean {
+    setErroDoEnvio(null);
+    if (hasBlockingProblem) setTentativas((n) => n + 1);
+    return hasBlockingProblem;
+  }
 
   async function submit(asDraft: boolean, whenLocal?: string) {
-    if (selectedAccounts.length === 0) return toast.error('Selecione ao menos uma conta de destino.');
-    // Rascunho pode não ter data ainda (é justamente capturar antes de decidir); nesse caso vai
-    // pro próximo dia às 09:00 como espaço reservado, e a data real se escolhe ao promover pra fila.
-    const when = whenLocal ?? scheduledLocal ?? '';
-    const effectiveWhen = when || (asDraft ? defaultDraftSlot() : '');
-    if (!effectiveWhen) return toast.error('Escolha quando publicar.');
+    if (selectedAccounts.length === 0) return setErroDoEnvio('Selecione ao menos uma conta de destino.');
+    // Rascunho pode não ter data (é guardar antes de decidir), e aí fica SEM: a hora se escolhe ao
+    // mandar pra fila. Já ganhou uma inventada, "amanhã às 9h", que a tela mostrava como escolha da
+    // pessoa e que um clique em "p/ fila" aceitava.
+    const when = whenLocal ?? scheduledLocal;
+    if (!when && !asDraft) return setErroDoEnvio('Escolha quando publicar.');
+    const quando = when ? localToIso(when) : undefined;
     // Rascunho pula (mesma lógica de "captura antes de estar pronto" da mídia); só bloqueia ao
     // mandar pra fila de verdade. Sem valor padrão de propósito — ver o comentário no useState.
     if (!asDraft && selectedAccounts.some((a) => a.platform === 'tiktok') && !tiktokPrivacy) {
-      return toast.error('Escolha o nível de privacidade do TikTok antes de agendar.');
+      return setErroDoEnvio('Escolha o nível de privacidade do TikTok antes de agendar.');
     }
 
     setSubmitting(true);
+    setErroDoEnvio(null);
     try {
-      const mediaIds: string[] = [];
-      // Quantos arquivos ainda precisam SUBIR (os que já têm assetId vieram de um post duplicado e
-      // não sobem de novo) — é o denominador de "arquivo 2 de 3" no botão.
-      const aEnviar = queue.filter((i) => !i.assetId && i.file).length;
-      let enviados = 0;
-      for (const item of queue) {
-        if (item.assetId) mediaIds.push(item.assetId);
-        else if (item.file) {
-          const meta = { duration_seconds: item.duration_seconds, width: item.width, height: item.height };
-          // Sem isso o botão ficava em "Agendando..." parado durante todo o upload. Num vídeo de um
-          // minuto isso é tempo suficiente pra parecer travado e a pessoa recarregar a página — o
-          // que aí sim aborta o envio. O callback já existia em uploadMedia e ninguém passava.
-          mediaIds.push(
-            (
-              await uploadMedia(item.file, meta, (fracao) =>
-                setUploadProgresso({ atual: enviados + 1, total: aEnviar, fracao })
-              )
-            ).id
-          );
-          enviados++;
-        }
-      }
+      // Sem o progresso, o botão ficava em "Agendando..." parado durante todo o upload — num vídeo
+      // de um minuto, tempo bastante pra parecer travado e a pessoa recarregar a página.
+      const mediaIds = await subirFila(queue, setUploadProgresso);
       setUploadProgresso(null);
       // A capa é um upload próprio (não entra no carrossel do post).
       let coverMediaId: string | undefined;
@@ -609,38 +665,35 @@ export function PostComposer({
         // teste escolhido antes — o servidor recusaria, e o estado fica guardado pra quando a
         // pessoa voltar pro Reel.
         instagram_trial_graduation: (isReel && igTrial) || undefined,
+        // Mesma régua do teste: só viaja com Story escolhido. Numa edição a ausência DESLIGA (o
+        // servidor reconstrói os destinos do zero), então o compositor sempre manda o que está na tela.
+        instagram_story_lembrete: (isStory && igPostaNoApp) || undefined,
         cover_media_id: coverMediaId,
         cover_timestamp_ms: Number.isFinite(coverMs) ? coverMs : undefined,
         save_as: asDraft ? 'draft' : undefined,
         tag_id: tagId,
         target_caption_overrides: Object.keys(captionOverrides).length ? captionOverrides : undefined,
       };
-      const startedAt = new Date(localToIso(effectiveWhen)).getTime();
 
       if (editingPostId) {
         await updatePost(editingPostId, {
           ...base,
-          scheduled_for: localToIso(effectiveWhen),
+          scheduled_for: quando,
           target_account_ids: Array.from(selected),
           media_asset_ids: mediaIds.length ? mediaIds : undefined,
         });
       } else if (storySequence) {
         // Sequência de Stories: a API da Meta publica UM arquivo por Story (não existe Story em
-        // carrossel), então cada arquivo vira um post próprio, espaçado — o intervalo é o que
-        // garante que saiam na ordem da fila, já que o poller varre em lote.
-        for (let i = 0; i < mediaIds.length; i++) {
-          await createPost({
-            ...base,
-            scheduled_for: new Date(startedAt + i * STORY_GAP_MINUTES * 60_000).toISOString(),
-            target_account_ids: storyAccountIds,
-            media_asset_ids: [mediaIds[i]],
-          });
-        }
+        // carrossel), então cada arquivo vira um post próprio, espaçado. O espaçamento dá a ordem,
+        // mas não a garante — uma falha passageira atrasa um quadro e os seguintes passariam na
+        // frente. Quem garante é o id da sequência: com ele o servidor só publica um quadro depois
+        // que o anterior saiu.
+        await criarSequenciaDeStories({ base, contas: storyAccountIds, midias: mediaIds, inicio: quando ? Date.parse(quando) : null });
         // As demais redes não têm Story: recebem um post só, com a fila inteira.
         if (nonStoryAccountIds.length) {
           await createPost({
             ...base,
-            scheduled_for: localToIso(effectiveWhen),
+            scheduled_for: quando,
             target_account_ids: nonStoryAccountIds,
             media_asset_ids: mediaIds,
           });
@@ -648,26 +701,37 @@ export function PostComposer({
       } else {
         await createPost({
           ...base,
-          scheduled_for: localToIso(effectiveWhen),
+          scheduled_for: quando,
           target_account_ids: Array.from(selected),
           media_asset_ids: mediaIds.length ? mediaIds : undefined,
         });
       }
-      toast.success(
-        editingPostId
-          ? 'Post atualizado.'
-          : storySequence
-            ? `${mediaIds.length} Stories agendados, um a cada ${STORY_GAP_MINUTES}min.`
-            : asDraft
-              ? 'Rascunho salvo.'
-              : 'Post agendado com sucesso.'
-      );
+      if (asDraft) {
+        // Sem data ele não aparece em dia nenhum do calendário: dizer onde está evita a caçada.
+        aviso.ok(quando ? 'Rascunho salvo.' : 'Rascunho salvo, sem data.', {
+          detalhe: quando ? undefined : 'Fica no topo da Lista, na Agenda. Você escolhe quando ao mandar pra fila.',
+        });
+      } else {
+        aviso.ok(
+          editingPostId
+            ? editando.rascunho
+              ? // Escolher a data aqui não agenda, e o seletor "Quando publicar?" faz parecer que sim.
+                'Rascunho atualizado. Pra sair nessa hora, mande pra fila.'
+              : 'Post atualizado.'
+            : isStory && igPostaNoApp
+              ? // Não "agendado": nada vai sair sozinho, e a pessoa precisa saber disso ao fechar o modal.
+                `${storySequence ? `${mediaIds.length} Stories marcados` : 'Story marcado'} — na hora, o sino avisa pra você postar.`
+              : storySequence
+                ? `${mediaIds.length} Stories agendados, um a cada ${STORY_GAP_MINUTES}min.`
+                : 'Post agendado com sucesso.'
+        );
+      }
       resetForm();
       setEditingPostId(null);
       onDone?.();
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      setErroDoEnvio(textoDoErro(err));
     } finally {
       setSubmitting(false);
       // No finally, não só no caminho de sucesso: upload que falha no meio deixaria o botão preso
@@ -677,7 +741,7 @@ export function PostComposer({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={formRef} className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b px-5 py-4">
         <h2 className="text-lg font-semibold">{editingPostId ? 'Editar post' : 'Novo post'}</h2>
         <Button type="button" variant="ghost" size="icon-sm" onClick={() => onDone?.()} aria-label="Fechar">
@@ -760,12 +824,14 @@ export function PostComposer({
             items={queue}
             onReorder={setQueue}
             onRemove={(key) => {
+              setErroDaMidia(null);
               setQueue((q) => q.filter((i) => i.key !== key));
               setCropQueue((c) => c.filter((k) => k !== key));
             }}
             onReplace={replaceMedia}
             onCrop={requestCrop}
             onAdd={() => fileRef.current?.click()}
+            onRecusado={setErroDaMidia}
           />
           {/* Com a fila VAZIA não há dica: o tile pontilhado e o "Anexe um arquivo" já dizem o que
               fazer, e uma terceira linha em volta de uma caixa vazia é só ruído. A regra do
@@ -773,10 +839,17 @@ export function PostComposer({
               quando anexar mais um é a próxima ação possível. */}
           {queue.length > 0 && (
             <p className="text-xs text-muted-foreground">
-              {queue.length > 1 ? 'Segure e arraste pra reordenar.' : '2+ arquivos viram carrossel.'}
+              {isStory && selectedAccounts.some((a) => a.platform === 'instagram')
+                ? queue.length > 1
+                  ? 'Segure e arraste pra mudar a ordem dos Stories.'
+                  : '2+ arquivos viram uma sequência de Stories.'
+                : queue.length > 1
+                  ? 'Segure e arraste pra reordenar.'
+                  : '2+ arquivos viram carrossel.'}
             </p>
           )}
-          <ComposerHints hints={hints} field="media" />
+          <ComposerHints hints={hints} field="media" tentou={tentativas > 0} />
+          {erroDaMidia && <InlineAlert role="alert">{erroDaMidia}</InlineAlert>}
         </div>
 
         {/* Capa: só faz sentido com vídeo, e cada rede aceita uma coisa — YouTube e Instagram
@@ -856,7 +929,28 @@ export function PostComposer({
           </Tabs>
         )}
 
-        {activeAccount ? (
+        {notaDoStory ? (
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <Label htmlFor="f-nota">Nota pra você</Label>
+              <span className="rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                não é publicada
+              </span>
+            </div>
+            <Textarea
+              id="f-nota"
+              value={activeAccount ? (captionOverrides[activeAccount.id] ?? body) : body}
+              onChange={(e) =>
+                activeAccount
+                  ? setCaptionOverrides((prev) => ({ ...prev, [activeAccount.id]: e.target.value }))
+                  : setBody(e.target.value)
+              }
+              placeholder="Ex.: pôr a música tal, marcar @fulano, link da loja"
+              className="min-h-16"
+            />
+            <p className="text-xs text-muted-foreground">Story não tem legenda. A nota fica só aqui, pra lembrar o que pôr no app.</p>
+          </div>
+        ) : activeAccount ? (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <Label htmlFor="f-body-account">Legenda de {activeAccount.display_name}</Label>
@@ -894,7 +988,7 @@ export function PostComposer({
               onChange={(e) => setCaptionOverrides((prev) => ({ ...prev, [activeAccount.id]: e.target.value }))}
               className="min-h-24"
             />
-            <ComposerHints hints={hints} field="caption" />
+            <ComposerHints hints={hints} field="caption" tentou={tentativas > 0} />
           </div>
         ) : (
         <div className="space-y-1.5">
@@ -911,7 +1005,7 @@ export function PostComposer({
             />
           </div>
           <Textarea id="f-body" value={body} onChange={(e) => setBody(e.target.value)} className="min-h-24" />
-          <ComposerHints hints={hints} field="caption" />
+          <ComposerHints hints={hints} field="caption" tentou={tentativas > 0} />
         </div>
         )}
 
@@ -956,7 +1050,7 @@ export function PostComposer({
                     <SelectItem value="SELF_ONLY">Só eu</SelectItem>
                   </SelectContent>
                 </Select>
-                <ComposerHints hints={hints} field="rede" />
+                <ComposerHints hints={hints} field="rede" tentou={tentativas > 0} />
               </div>
             )}
 
@@ -985,6 +1079,32 @@ export function PostComposer({
                 </Select>
                 <p className="text-xs text-muted-foreground">
                   {(INSTAGRAM_TRIAL_GRADUATIONS.find((g) => g.id === igTrial) ?? INSTAGRAM_TRIAL_GRADUATIONS[0]).hint}
+                </p>
+              </div>
+            )}
+
+            {/* Quem publica o Story. Mesmo `Select` do "Quem vê primeiro", pela mesma razão (frases,
+                não palavras). As duas dicas são RESSALVAS, não descrições: o que a API não faz, e o
+                que o ATENTA faz no lugar — é o que decide a escolha. */}
+            {mostrarQuemPublicaIg && (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <PlatformIcon platform="instagram" className="size-3.5 shrink-0" />
+                  <Label>Quem publica o Story</Label>
+                </div>
+                <Select value={igPostaNoApp ? 'app' : 'atenta'} onValueChange={(v) => setIgPostaNoApp(v === 'app')}>
+                  <SelectTrigger className="w-full" aria-label="Quem publica o Story">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="atenta">O ATENTA, na hora marcada</SelectItem>
+                    <SelectItem value="app">Eu, no app (o ATENTA avisa)</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  {igPostaNoApp
+                    ? 'Na hora, o sino e o Painel avisam e te entregam o arquivo pra compartilhar no Instagram — aí dá pra pôr música, figurinha e link.'
+                    : 'Sai só a imagem ou o vídeo: a API não põe música, figurinha nem link.'}
                 </p>
               </div>
             )}
@@ -1062,12 +1182,18 @@ export function PostComposer({
           diferente. O rascunho vira `ghost`, disponível sem competir.
           A ordem no DESKTOP é [rascunho] [agendar], com o primário à direita (fim da leitura); no
           mobile o primário sobe pro topo da pilha, onde o polegar chega primeiro. */}
-      <div className="flex flex-col gap-2 border-t px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+      <div className="border-t px-5 py-4">
+      {erroDoEnvio && (
+        <InlineAlert role="alert" className="mb-3">
+          {erroDoEnvio}
+        </InlineAlert>
+      )}
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
         <Button
           size="lg"
           className="order-1 w-full sm:order-none sm:w-auto"
-          onClick={() => setPickerOpen(true)}
-          disabled={submitting || !canSchedule}
+          onClick={() => !pendencias() && setPickerOpen(true)}
+          disabled={submitting || !temConta}
         >
           {uploadProgresso
             ? // Porcentagem real do arquivo, e "2 de 3" só quando há mais de um: com um arquivo só,
@@ -1086,21 +1212,29 @@ export function PostComposer({
           variant="ghost"
           className="order-2 w-full sm:order-first sm:w-auto"
           onClick={() => submit(true)}
-          disabled={submitting || !canDraft}
+          disabled={submitting || !temConta}
         >
           Salvar como rascunho
         </Button>
+      </div>
       </div>
 
       <SchedulePicker
         open={pickerOpen}
         initial={scheduledLocal || undefined}
         confirmLabel={editingPostId ? 'Salvar alterações' : 'Agendar post'}
+        nota={
+          editingPostId && editando.sequenciaSemData
+            ? 'Vale pra sequência toda: um Story por minuto a partir desta hora.'
+            : undefined
+        }
         onOpenChange={setPickerOpen}
         onConfirm={(local) => {
           setScheduledLocal(local);
           setPickerOpen(false);
-          submit(false, local);
+          // Pelo campo "Quando publicar", no topo, o seletor abre com algo ainda faltando. A hora
+          // escolhida fica; o que não acontece é o envio.
+          if (!pendencias()) submit(false, local);
         }}
       />
 

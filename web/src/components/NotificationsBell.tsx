@@ -27,7 +27,10 @@ export function NotificationsBell({ onIr }: { onIr: (destino: PainelDestino) => 
   // acervo normal, não alarme — a mesma regra de "alarme falso é pior que silêncio" que já existe
   // pra tolerância de atraso da fila (src/api.ts). Um ponto vermelho ligado o tempo todo por causa
   // de ideias acumuladas treina a ignorá-lo, que é o dia em que ele para de servir pra alguma coisa.
-  const alerta = pendencias.some((p) => p.grave);
+  // A exceção é `chama` (o Story do "eu posto no app"): não é falha, mas é hora marcada, e o sino é
+  // o único aviso que ele tem. Liga o ponto em roxo, não em vermelho — vermelho fica pro que quebrou.
+  const grave = pendencias.some((p) => p.grave);
+  const alerta = grave || pendencias.some((p) => p.chama);
 
   // Balança de tempos em tempos enquanto houver algo grave e o popover estiver fechado — pra além
   // do ponto vermelho (fácil de não notar num ícone pequeno), o MOVIMENTO chama o olho sem precisar
@@ -69,7 +72,7 @@ export function NotificationsBell({ onIr }: { onIr: (destino: PainelDestino) => 
           {alerta && (
             <span
               aria-hidden
-              className="absolute right-2 top-2 size-2 rounded-full bg-destructive ring-2 ring-card"
+              className={`absolute right-2 top-2 size-2 rounded-full ring-2 ring-card ${grave ? 'bg-destructive' : 'bg-brand'}`}
             />
           )}
         </Button>

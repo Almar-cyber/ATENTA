@@ -42,7 +42,7 @@ const FATOS = `
 PREÇOS
 - Plano gratuito: permanente, sem cartão e sem prazo. 1 conta conectada e 5 posts por mês.
 - Plano Pro: R$ 39 por mês, ou R$ 390 por ano (dois meses grátis). Contas e posts ilimitados, nas seis redes.
-- Teste do Pro: 7 dias, sem cartão.
+- A assinatura do Pro ainda não abriu, e não existe período de teste. Hoje todo mundo usa o plano gratuito.
 - Parou de pagar: volta pro gratuito e mantém tudo que já criou.
 
 REDES

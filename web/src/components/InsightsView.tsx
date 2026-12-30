@@ -8,7 +8,7 @@ import { tagColor } from '@/lib/tags';
 import type { Platform } from '@/lib/types';
 import { PLATFORM_LABELS } from '@/lib/platforms';
 import { useScheduler } from '@/store';
-import { toast } from 'sonner';
+import { aviso } from '@/lib/aviso';
 import { fmtDateTime, fmtHaQuantoTempo } from '@/lib/format';
 import { PlatformIcon } from './PlatformIcon';
 import { TagChip } from './TagPicker';
@@ -319,19 +319,22 @@ export function InsightsView({ onOpenConnections }: { onOpenConnections: () => v
   async function importHistory() {
     const elegiveis = accounts.filter((a) => a.platform === 'instagram' || a.platform === 'youtube');
     if (elegiveis.length === 0) {
-      toast.error('A importação cobre Instagram e YouTube — nenhuma conta dessas está conectada.');
+      aviso.erro('A importação cobre Instagram e YouTube — nenhuma conta dessas está conectada.');
       return;
     }
     setImporting(true);
-    // Um toast que se atualiza, em vez de um por conta: a importação percorre conta a conta e leva
+    // Um aviso que se atualiza, em vez de um por conta: a importação percorre conta a conta e leva
     // dezenas de segundos (uma chamada de insights POR POST). Sem isso a tela fica muda o tempo
     // todo e o botão parece travado.
-    const aviso = toast.loading('Importando histórico…');
+    aviso.andamento('Importando histórico…');
+    // As contas que falharam saem juntas no fim: só há um aviso na tela, e a conta seguinte apagaria o
+    // erro da anterior antes de alguém ler.
+    const falhas: string[] = [];
     let importados = 0;
     let semMetrica = 0;
     try {
       for (const [i, conta] of elegiveis.entries()) {
-        toast.loading(`Importando ${conta.display_name} (${i + 1} de ${elegiveis.length})…`, { id: aviso });
+        aviso.andamento(`Importando ${conta.display_name} (${i + 1} de ${elegiveis.length})…`);
         const res = await fetch(`/api/accounts/${conta.id}/import-history`, {
           method: 'POST',
           credentials: 'include',
@@ -340,22 +343,25 @@ export function InsightsView({ onOpenConnections }: { onOpenConnections: () => v
           | { error?: string; importados?: number; sem_metrica?: number }
           | null;
         if (!res.ok) {
-          toast.error(`${conta.display_name}: ${json?.error ?? 'falhou'}`);
+          falhas.push(`${conta.display_name}: ${json?.error ?? 'não deu pra importar agora.'}`);
           continue;
         }
         importados += json?.importados ?? 0;
         semMetrica += json?.sem_metrica ?? 0;
       }
-      toast.success(
+      const resultado =
         importados === 0
           ? 'Nada novo para importar — o histórico já está aqui.'
           : `${importados} post(s) importados.` +
-            (semMetrica > 0 ? ` ${semMetrica} sem métrica (publicados antes do perfil virar Business).` : ''),
-        { id: aviso }
-      );
+            (semMetrica > 0 ? ` ${semMetrica} sem métrica (publicados antes do perfil virar Business).` : '');
+      if (falhas.length) aviso.erro(importados ? `${falhas.join(' ')} Das outras contas: ${resultado}` : falhas.join(' '));
+      else aviso.ok(resultado);
       // Recarrega só os dados, não a página: um location.reload() aqui apagaria o toast que acabou
       // de dizer o resultado.
       await Promise.all([carregar(), reload()]);
+    } catch (err) {
+      // Sem isto, a rede cair no meio deixava "Importando…" na tela pra sempre.
+      aviso.erro(err);
     } finally {
       setImporting(false);
     }
@@ -736,7 +742,9 @@ function PlatformDetail({ platform, metrics, followerRows, thumbs }: { platform:
         <Comentaristas accountId={contasNestaRede.length === 1 ? contasNestaRede[0] : null} multiplasContas={contasNestaRede.length > 1} />
       )}
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      {/* `grid-cols-1` não é redundante: sem ele a coluna única do celular é `auto` e cresce até a
+          legenda inteira caber numa linha (o `truncate` não encolhe nada aí), e o card vazava da tela. */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {metrics.map((m) => (
           <PostCard key={m.target_id} m={m} isVideoNet={isVideoNet} thumb={m.external_post_id ? thumbs[m.external_post_id] : undefined} />
         ))}

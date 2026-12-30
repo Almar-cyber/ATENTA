@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTiles } from '../web/src/lib/gridTiles.js';
+import { buildReelTiles, buildTiles } from '../web/src/lib/gridTiles.js';
 import type { Post, PostStatus, Target } from '../web/src/lib/types.js';
 import type { FeedItem } from '../web/src/lib/api.js';
 
@@ -160,6 +160,60 @@ describe('buildTiles — o resto das regras que já valiam', () => {
   });
 });
 
+// Relatado com a grade real: a ideia ficava ATRÁS de um post publicado depois dela, e arrastá-la pra
+// frente dava erro. No Instagram o que ainda vai sair entra sempre na frente do que já saiu.
+describe('buildTiles — o que ainda vai sair fica na frente do que já está no perfil', () => {
+  const ideia = (id: string, sort_at: string, arte: string) =>
+    ({ id, platform: 'instagram', media_asset_id: arte, note: null, sort_at }) as never;
+  const publicado = (id: string, at: string, media: string[] = []) =>
+    post(id, at, [
+      target({
+        id: `t-${id}`,
+        status: 'published',
+        published_at: at,
+        external_post_id: `ig-${id}`,
+        media: media.map((m) => ({ id: m })) as never,
+      }),
+    ]);
+  const doFeed = { id: 'f1', published_at: '2026-11-10T10:00:00Z', thumbnail_url: null } as FeedItem;
+
+  it('ideia anotada ANTES do último publicado não fica presa atrás dele', () => {
+    const tiles = buildTiles([publicado('p1', '2026-11-18T18:31:00Z')], [doFeed], [ideia('g1', '2026-10-01T10:00:00Z', 'md-1')]);
+    expect(tiles.map((t) => t.domainId)).toEqual(['g1', 'p1', 'f1']);
+  });
+
+  it('rascunho com a data vencida também: ele ainda não saiu', () => {
+    const tiles = buildTiles(
+      [publicado('p1', '2026-11-18T18:31:00Z'), post('r1', '2026-11-01T10:00:00Z', [target({ id: 't-r1', status: 'draft' })])],
+      semFeed,
+      []
+    );
+    expect(tiles.map((t) => t.domainId)).toEqual(['r1', 'p1']);
+  });
+
+  it('dentro de cada bloco a ordem continua a do tempo', () => {
+    const tiles = buildTiles(
+      [
+        publicado('p1', '2026-11-18T18:31:00Z'),
+        publicado('p2', '2026-11-05T10:00:00Z'),
+        post('a1', '2027-01-02T10:00:00Z', [target({ id: 't-a1' })]),
+      ],
+      [doFeed],
+      [ideia('velha', '2026-10-01T10:00:00Z', 'md-1'), ideia('nova', '2027-01-03T10:00:00Z', 'md-2')]
+    );
+    expect(tiles.map((t) => t.domainId)).toEqual(['nova', 'a1', 'velha', 'p1', 'f1', 'p2']);
+  });
+
+  it('ideia que já virou post desta grade não aparece duas vezes', () => {
+    const tiles = buildTiles(
+      [publicado('p1', '2026-11-18T18:31:00Z', ['md-1']), post('a1', '2027-01-02T10:00:00Z', [target({ id: 't-a1', media: [{ id: 'md-2' }] as never })])],
+      semFeed,
+      [ideia('g1', '2026-10-01T10:00:00Z', 'md-1'), ideia('g2', '2026-10-02T10:00:00Z', 'md-2'), ideia('g3', '2026-10-03T10:00:00Z', 'md-3')]
+    );
+    expect(tiles.map((t) => t.domainId)).toEqual(['a1', 'g3', 'p1']);
+  });
+});
+
 describe('buildTiles — Reel de teste só entra quando o perfil confirma', () => {
   // O Reel de teste sai só pra quem NÃO segue a conta e não aparece no perfil; quando gradua,
   // passa a aparecer. Nosso registro não sabe em qual dos dois estados ele está — a graduação
@@ -244,5 +298,110 @@ describe('buildTiles — Reel de teste só entra quando o perfil confirma', () =
       []
     );
     expect(tiles.map((t) => t.domainId)).toEqual(['p1']);
+  });
+});
+
+describe('buildReelTiles — a aba Reels do perfil', () => {
+  function item(id: string, at: string, over: Partial<FeedItem> = {}): FeedItem {
+    return {
+      id,
+      thumbnail_url: `https://cdn/${id}.jpg`,
+      permalink: null,
+      caption: null,
+      published_at: at,
+      is_video: false,
+      is_reel: false,
+      is_carousel: false,
+      ...over,
+    };
+  }
+  const video = { id: 'md', storage_key: 'k', mime_type: 'video/mp4', public_url: null } as never;
+  const foto = { id: 'md', storage_key: 'k', mime_type: 'image/jpeg', public_url: null } as never;
+
+  it('só Reel entra: Post e Story ficam na grade (ou fora dela)', () => {
+    const tiles = buildReelTiles(
+      [
+        post('p1', '2026-09-10T10:00:00Z', [target({ id: 't1', options: { format: 'reel' }, media: [video] })]),
+        post('p2', '2026-09-11T10:00:00Z', [target({ id: 't2', options: { format: 'post' }, media: [foto] })]),
+        post('p3', '2026-09-12T10:00:00Z', [target({ id: 't3', options: { format: 'story' }, media: [video] })]),
+      ],
+      []
+    );
+    expect(tiles.map((t) => t.domainId)).toEqual(['p1']);
+  });
+
+  it('post anterior ao seletor com um vídeo só conta como Reel — era a regra antiga', () => {
+    const tiles = buildReelTiles(
+      [
+        post('p1', '2026-09-10T10:00:00Z', [target({ id: 't1', media: [video] })]),
+        post('p2', '2026-09-11T10:00:00Z', [target({ id: 't2', media: [foto] })]),
+      ],
+      []
+    );
+    expect(tiles.map((t) => t.domainId)).toEqual(['p1']);
+  });
+
+  it('do feed, só o que a Meta diz que é Reel; e o nosso publicado não aparece duas vezes', () => {
+    const feed = [
+      item('ig-reel', '2026-09-05T10:00:00Z', { is_video: true, is_reel: true }),
+      item('ig-foto', '2026-09-04T10:00:00Z'),
+      item('ig-nosso', '2026-09-03T10:00:00Z', { is_video: true, is_reel: true }),
+    ];
+    const tiles = buildReelTiles(
+      [
+        post('p1', '2026-09-03T10:00:00Z', [
+          target({
+            id: 't1',
+            status: 'published',
+            published_at: '2026-09-03T10:00:00Z',
+            external_post_id: 'ig-nosso',
+            options: { format: 'reel' },
+            media: [video],
+          }),
+        ]),
+      ],
+      feed
+    );
+    expect(tiles.map((t) => t.domainId)).toEqual(['ig-reel', 'p1']);
+  });
+
+  it('vídeo agendado como Post que o Instagram publicou como Reel: o feed decide, e entra', () => {
+    const tiles = buildReelTiles(
+      [
+        post('p1', '2026-09-03T10:00:00Z', [
+          target({
+            id: 't1',
+            status: 'published',
+            published_at: '2026-09-03T10:00:00Z',
+            external_post_id: 'ig-1',
+            options: { format: 'post' },
+            media: [video],
+          }),
+        ]),
+      ],
+      [item('ig-1', '2026-09-03T10:00:00Z', { is_video: true, is_reel: true })]
+    );
+    expect(tiles.map((t) => t.domainId)).toEqual(['p1']);
+  });
+
+  it('Reel de teste ainda em teste fica fora daqui também — não está no perfil', () => {
+    const tiles = buildReelTiles(
+      [
+        post('p1', '2026-09-03T10:00:00Z', [
+          target({
+            id: 't1',
+            status: 'published',
+            published_at: '2026-09-03T10:00:00Z',
+            external_post_id: 'ig-teste',
+            options: { format: 'reel', trial_graduation: 'MANUAL' },
+            media: [video],
+          }),
+        ]),
+      ],
+      // A janela do feed vem de um item que NÃO é Reel: filtrar o feed antes da montagem a teria
+      // apagado, e o teste passaria a contar como graduado.
+      [item('ig-foto', '2026-09-01T10:00:00Z')]
+    );
+    expect(tiles).toHaveLength(0);
   });
 });

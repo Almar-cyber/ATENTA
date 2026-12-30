@@ -1,15 +1,18 @@
 import { Fragment, useMemo } from 'react';
 import { motion } from 'motion/react';
-import { toast } from 'sonner';
+import { aviso } from '@/lib/aviso';
 import type { Post, Target } from '@/lib/types';
-import { PLATFORM_LABELS, STATUS_META } from '@/lib/platforms';
-import { fmtDateTime, fmtDayHeader, dayKey } from '@/lib/format';
-import { cancelTarget, deleteTarget, queueTarget, reactivateTarget } from '@/lib/api';
+import { PLATFORM_LABELS, statusMetaDe } from '@/lib/platforms';
+import { fmtDayHeader, dayKey } from '@/lib/format';
+import { quandoDoPost } from '@/lib/quando';
+import { cancelTarget, reactivateTarget } from '@/lib/api';
 import { Plus } from 'lucide-react';
-import { requestPrefill, requestPrefillDate } from '@/lib/composer-bus';
+import { requestConnections, requestPrefill } from '@/lib/composer-bus';
 import { useScheduler } from '@/store';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useExcluirPost } from './ExcluirPostDialog';
+import { useMandarPraFila } from './PraFila';
 import { Thumb } from './Thumb';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PlatformAvatar } from './PlatformAvatar';
@@ -19,19 +22,31 @@ import type { DialogSelection } from './PostDialog';
 // que não se sabe se publicou: a pessoa confere na rede e decide reativar ou excluir.
 const REVIVABLE = new Set<Target['status']>(['canceled', 'failed', 'ambiguous']);
 
-export function ListView({ posts, onOpen }: { posts: Post[]; onOpen: (s: DialogSelection) => void }) {
+export function ListView({
+  posts,
+  onOpen,
+  onNovoPost,
+}: {
+  posts: Post[];
+  onOpen: (s: DialogSelection) => void;
+  onNovoPost: () => void;
+}) {
   const { accounts, reload } = useScheduler();
+  const { mandar, seletor } = useMandarPraFila();
+  const { excluir, confirmacao } = useExcluirPost();
 
   const rows = useMemo(() => {
     const out: Array<{ dayHeader?: string; post: Post; target: Target }> = [];
     let lastDay = '';
     for (const post of posts) {
-      const k = dayKey(new Date(post.scheduled_for));
+      // Os sem data vêm primeiro (a reserva deles é a mais distante) e ficam num grupo só: são os que
+      // esperam uma decisão, e nenhum dia os mostraria.
+      const k = post.sem_data ? 'sem-data' : dayKey(new Date(post.scheduled_for));
       let headerUsed = false;
       for (const target of post.targets) {
         const entry: { dayHeader?: string; post: Post; target: Target } = { post, target };
         if (!headerUsed && k !== lastDay) {
-          entry.dayHeader = fmtDayHeader(post.scheduled_for);
+          entry.dayHeader = post.sem_data ? 'Sem data' : fmtDayHeader(post.scheduled_for);
           lastDay = k;
           headerUsed = true;
         }
@@ -44,10 +59,10 @@ export function ListView({ posts, onOpen }: { posts: Post[]; onOpen: (s: DialogS
   async function act(fn: () => Promise<unknown>, ok: string) {
     try {
       await fn();
-      toast.success(ok);
+      aviso.ok(ok);
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      aviso.erro(err);
     }
   }
 
@@ -56,21 +71,27 @@ export function ListView({ posts, onOpen }: { posts: Post[]; onOpen: (s: DialogS
     // destino possível e a pessoa descobre o problema no fim, não no começo.
     if (accounts.length === 0) {
       return (
-        <EmptyState art="conectar" title="Comece conectando uma rede">
+        <EmptyState
+          art="conectar"
+          title="Comece conectando uma rede"
+          action={
+            <Button size="lg" onClick={() => requestConnections()}>
+              Escolher a rede
+            </Button>
+          }
+        >
           Depois de conectar, você monta o post aqui e ele sai sozinho no horário marcado.
         </EmptyState>
       );
     }
-    // O botão reaproveita o mesmo caminho do clique num dia vazio do calendário: pedir uma data
-    // abre o compositor. Um vazio que não oferece o próximo passo resolve metade do problema.
-    const daqui = new Date(Date.now() + 60 * 60 * 1000);
-    const local = new Date(daqui.getTime() - daqui.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    // O compositor abre SEM data. Sugeria "daqui a uma hora", e quem salvasse como rascunho sem olhar
+    // levava uma data que nunca escolheu.
     return (
       <EmptyState
         art="agendando"
         title="Nada agendado ainda"
         action={
-          <Button size="lg" onClick={() => requestPrefillDate(local)}>
+          <Button size="lg" onClick={onNovoPost}>
             <Plus className="size-4" />
             Criar o primeiro post
           </Button>
@@ -105,7 +126,7 @@ export function ListView({ posts, onOpen }: { posts: Post[]; onOpen: (s: DialogS
                 {target.caption_override ?? post.body ?? <span className="text-muted-foreground">(sem legenda)</span>}
               </button>
               <div className="mt-0.5 text-xs text-muted-foreground">
-                {fmtDateTime(post.scheduled_for)} · {PLATFORM_LABELS[target.platform]}
+                {quandoDoPost(post)} · {PLATFORM_LABELS[target.platform]}
               </div>
             </div>
             <div className="flex w-12 shrink-0 items-center gap-1">
@@ -126,8 +147,8 @@ export function ListView({ posts, onOpen }: { posts: Post[]; onOpen: (s: DialogS
                 Tentando de novo
               </Badge>
             ) : (
-              <Badge className={`${STATUS_META[target.status].className} shrink-0`} variant="secondary">
-                {STATUS_META[target.status].label}
+              <Badge className={`${statusMetaDe(target).className} shrink-0`} variant="secondary">
+                {statusMetaDe(target).label}
               </Badge>
             )}
             {/* Ações são terciárias: no desktop ficam discretas e só ganham cor no hover da linha;
@@ -135,7 +156,7 @@ export function ListView({ posts, onOpen }: { posts: Post[]; onOpen: (s: DialogS
                 (destrutivo, raro) era o mais pesado da linha e o "Duplicar" quase sumia. */}
             <div className="flex flex-wrap justify-end gap-1 opacity-100 transition-opacity sm:opacity-60 sm:group-hover/row:opacity-100">
               {target.status === 'draft' && (
-                <Button size="sm" variant="ghost" onClick={() => act(() => queueTarget(target.id), 'Movido para a fila.')}>
+                <Button size="sm" variant="ghost" onClick={() => mandar(post, target)}>
                   p/ fila
                 </Button>
               )}
@@ -164,7 +185,7 @@ export function ListView({ posts, onOpen }: { posts: Post[]; onOpen: (s: DialogS
                   size="sm"
                   variant="ghost"
                   className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                  onClick={() => act(() => deleteTarget(target.id), 'Excluído.')}
+                  onClick={() => excluir(post, target)}
                 >
                   Excluir
                 </Button>
@@ -174,6 +195,8 @@ export function ListView({ posts, onOpen }: { posts: Post[]; onOpen: (s: DialogS
           </motion.div>
         </Fragment>
       ))}
+      {seletor}
+      {confirmacao}
     </div>
   );
 }

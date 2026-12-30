@@ -13,6 +13,7 @@ import {
 } from '@/lib/platforms';
 import { useMediaUrl, videoPosterUrl } from '@/lib/useMediaUrl';
 import { PlatformIcon } from './PlatformIcon';
+import { StoryPreview } from './StoryPreview';
 
 export interface PreviewInput {
   platform: Platform;
@@ -26,6 +27,8 @@ export interface PreviewInput {
   /** Imagem de capa escolhida no composer. É o que a rede mostra parado no feed, então tem
    *  prioridade sobre o frame do vídeo na pré-visualização. */
   cover?: File;
+  /** Quando sai (ISO). Só o Story usa: vai no cabeçalho do visualizador, onde o app põe "há 3 h". */
+  quando?: string;
 }
 
 /** Largura / altura de cada forma, em número — o `aspect-ratio` do CSS aceita número direto. */
@@ -130,7 +133,7 @@ function MediaFrame({ item, cover }: { item: QueuedMedia | undefined; cover?: Fi
 }
 
 export function PostPreview({ input }: { input: PreviewInput }) {
-  const { platform, accountName, caption, title, media, format, cover } = input;
+  const { platform, accountName, caption, title, media, format, cover, quando } = input;
   const color = PLATFORM_COLORS[platform];
   const limit = PLATFORM_CAPTION_LIMITS[platform];
   const over = limit != null && caption.length > limit;
@@ -174,6 +177,11 @@ export function PostPreview({ input }: { input: PreviewInput }) {
     const targetRatio = recommended.width / recommended.height;
     return Math.abs(fileRatio - targetRatio) > 0.02;
   }, [current?.width, current?.height, recommended.width, recommended.height]);
+
+  // Story não é um cartão de feed: não tem legenda, cabeçalho de post nem rodapé de carrossel. Ele
+  // RODA — então a pré-visualização é o visualizador (ver StoryPreview). Depois de todos os hooks,
+  // pra a ordem deles não mudar quando o formato troca.
+  if (isStory) return <StoryPreview platform={platform} accountName={accountName} media={media} quando={quando} />;
 
   return (
     // Só borda, sem sombra deslocada: o preview vive dentro de uma coluna com scroll (composer e
@@ -251,16 +259,10 @@ export function PostPreview({ input }: { input: PreviewInput }) {
 
       {platform === 'youtube' && title && <div className="px-3 pt-2.5 text-sm font-semibold">{title}</div>}
 
-      {!isStory ? (
-        <div className="whitespace-pre-wrap break-words px-3 py-2.5 text-sm leading-snug">
-          {platform === 'instagram' && <span className="mr-1.5 font-semibold">{accountName}</span>}
-          {shownCaption}
-        </div>
-      ) : caption ? (
-        <div className="px-3 py-2.5 text-xs text-destructive">
-          a legenda não aparece num Story — a API só publica a imagem/vídeo
-        </div>
-      ) : null}
+      <div className="whitespace-pre-wrap break-words px-3 py-2.5 text-sm leading-snug">
+        {platform === 'instagram' && <span className="mr-1.5 font-semibold">{accountName}</span>}
+        {shownCaption}
+      </div>
 
       {over && (
         <div className="px-3 pb-2.5 text-xs text-destructive">

@@ -1,14 +1,16 @@
 import type { Platform, PostStatus } from './types';
 
-export const PLATFORMS: Platform[] = ['youtube', 'linkedin', 'instagram', 'facebook', 'pinterest', 'tiktok'];
+// A ordem em que as redes aparecem em Conexões. Instagram primeiro: é onde o ATENTA entrega mais (a
+// grade do Planejar, o Story, os números), e é por ele que a pessoa costuma chegar.
+export const PLATFORMS: Platform[] = ['instagram', 'facebook', 'tiktok', 'youtube', 'linkedin', 'pinterest'];
 
 export const PLATFORM_LABELS: Record<Platform, string> = {
-  youtube: 'YouTube',
-  linkedin: 'LinkedIn',
   instagram: 'Instagram',
   facebook: 'Facebook',
-  pinterest: 'Pinterest',
   tiktok: 'TikTok',
+  youtube: 'YouTube',
+  linkedin: 'LinkedIn',
+  pinterest: 'Pinterest',
 };
 
 export const PLATFORM_COLORS: Record<Platform, string> = {
@@ -155,6 +157,21 @@ export const STATUS_META: Record<PostStatus, { label: string; className: string 
   canceled: { label: 'Cancelado', className: 'bg-neutral-200 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400' },
   ambiguous: { label: 'Indefinido', className: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-500/20 dark:text-yellow-300' },
 };
+
+/**
+ * O rótulo de status de UM destino. Igual a STATUS_META, menos o Story do "eu posto no app" na fila:
+ * "Na fila" diz que vai sair sozinho, e ele não vai — quem publica é a pessoa. Amarelo como o painel
+ * dele no detalhe do post, pra os dois se reconhecerem.
+ */
+export function statusMetaDe(t: { status: PostStatus; options?: Record<string, unknown> | null }): {
+  label: string;
+  className: string;
+} {
+  if (t.status === 'queued' && t.options?.lembrete === true) {
+    return { label: 'Você posta', className: 'bg-primary/40 text-foreground' };
+  }
+  return STATUS_META[t.status];
+}
 
 export function isVideoMime(mime: string | undefined | null): boolean {
   return !!mime && mime.indexOf('video/') === 0;

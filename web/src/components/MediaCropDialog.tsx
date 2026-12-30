@@ -21,11 +21,16 @@ const FRAME_WIDTH = 300;
 
 // O padrão é o formato escolhido no compositor (Reel → 9:16, post de feed → 4:5): é pra ele que a
 // pessoa está recortando. Sem formato definido, cai no preset mais próximo do arquivo original.
-function defaultPresetFor(width: number, height: number, targetRatio?: number): string {
+function defaultPresetFor(
+  width: number,
+  height: number,
+  targetRatio: number | undefined,
+  presets: readonly (typeof CROP_PRESETS)[number][]
+): string {
   const ratio = targetRatio ?? width / height;
-  let bestId: string = CROP_PRESETS[0].id;
+  let bestId: string = presets[0].id;
   let bestDiff = Infinity;
-  for (const p of CROP_PRESETS) {
+  for (const p of presets) {
     const diff = Math.abs(p.ratio - ratio);
     if (diff < bestDiff) {
       bestDiff = diff;
@@ -42,12 +47,17 @@ function defaultPresetFor(width: number, height: number, targetRatio?: number): 
 export function MediaCropDialog({
   file,
   targetRatio,
+  presets: soPresets,
+  titulo = 'Recortar imagem',
   onCancel,
   onDone,
 }: {
   file: File | null;
   /** Proporção do formato escolhido no compositor — vira o preset inicial. */
   targetRatio?: number;
+  /** Só estas proporções (ids de CROP_PRESETS). Com uma só, a escolha some: o Story só tem 9:16. */
+  presets?: readonly string[];
+  titulo?: string;
   onCancel: () => void;
   onDone: (cropped: File) => void;
 }) {
@@ -56,6 +66,15 @@ export function MediaCropDialog({
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+  // Imagem nova ou proporção nova começam CENTRALIZADAS. Antes começavam no canto de cima à
+  // esquerda: numa foto deitada levada pra 9:16, o recorte abria mostrando só a borda esquerda e o
+  // objeto da foto ficava de fora até a pessoa arrastar.
+  const centrar = useRef(true);
+  const chavePresets = soPresets?.join(',');
+  const presets = useMemo(
+    () => (chavePresets ? CROP_PRESETS.filter((p) => chavePresets.split(',').includes(p.id)) : CROP_PRESETS),
+    [chavePresets]
+  );
 
   // Carrega a imagem e escolhe o preset mais próximo do formato original — quem manda uma foto de
   // celular em pé quer 4:5, não quadrado.
@@ -67,14 +86,15 @@ export function MediaCropDialog({
     const url = URL.createObjectURL(file);
     const image = new Image();
     image.onload = () => {
+      centrar.current = true;
       setImg(image);
-      setPresetId(defaultPresetFor(image.naturalWidth, image.naturalHeight, targetRatio));
+      setPresetId(defaultPresetFor(image.naturalWidth, image.naturalHeight, targetRatio, presets));
       setZoom(1);
       setOffset({ x: 0, y: 0 });
     };
     image.src = url;
     return () => URL.revokeObjectURL(url);
-  }, [file, targetRatio]);
+  }, [file, targetRatio, presets]);
 
   const ratio = CROP_PRESETS.find((p) => p.id === presetId)?.ratio ?? 4 / 5;
   const frameHeightCap = 340;
@@ -98,6 +118,11 @@ export function MediaCropDialog({
 
   // Trocar de proporção ou de zoom pode deixar o recorte fora da imagem — recentra no que sobrou.
   useEffect(() => {
+    if (centrar.current && img) {
+      centrar.current = false;
+      setOffset({ x: (frameW - dispW) / 2, y: (frameH - dispH) / 2 });
+      return;
+    }
     setOffset((o) => clamp(o.x, o.y));
   }, [clamp]);
 
@@ -147,18 +172,24 @@ export function MediaCropDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Crop className="size-4" /> Recortar imagem
+            <Crop className="size-4" /> {titulo}
           </DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4">
-          <ToggleGroup type="single" value={presetId} onValueChange={(v) => v && setPresetId(v)} className="justify-start">
-            {CROP_PRESETS.map((p) => (
-              <ToggleGroupItem key={p.id} value={p.id} title={p.hint}>
-                {p.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+          {presets.length > 1 && (
+            <ToggleGroup type="single" value={presetId} onValueChange={(v) => {
+                if (!v) return;
+                centrar.current = true;
+                setPresetId(v);
+              }} className="justify-start">
+              {presets.map((p) => (
+                <ToggleGroupItem key={p.id} value={p.id} title={p.hint}>
+                  {p.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          )}
 
           <div className="flex justify-center">
             <div

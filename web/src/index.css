@@ -125,6 +125,25 @@
     --sidebar-ring: oklch(0.8 0.16 82);
 }
 
+/* As bordas do iPhone que o sistema cobre: o relógio e a ilha em cima, a barra de início embaixo,
+   o recorte da câmera de lado quando deitado. Só valem com viewport-fit=cover (index.html); no
+   computador e no Android sem recorte são zero, e nada muda.
+   Vai na raiz de cada tela inteira (o app, a de entrar). O fundo continua indo de borda a borda,
+   que é o que faz a barra de status ter a cor da tela e não uma faixa preta. */
+/* Quanto a barra de navegação ocupa no pé da tela, com o Novo que sobe pra fora dela. O aviso (main.tsx) soma
+   isto. Zero onde ela não existe: a partir de 1024px, na tela de entrar. */
+:root { --barra-inferior: 0px; }
+@media (width < 64rem) {
+  :root:has([data-barra-inferior]) { --barra-inferior: 5rem; }
+}
+
+@utility area-segura {
+  padding-top: env(safe-area-inset-top);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -146,4 +165,86 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .animate-float { animation: atenta-float 6s ease-in-out infinite; }
+}
+
+/* Peças arrastáveis por toque (usePressDrag marca cada uma com data-drag-key).
+   Segurar o dedo é o gesto de PEGAR a peça, e o celular tem três usos próprios pra ele que cancelam
+   o toque no meio: o menu de salvar/copiar da imagem (iPhone), o arraste da imagem como arquivo, e
+   a seleção de texto. Desligados aqui, só nas peças — o resto da página segue igual.
+   A imagem e o vídeo deixam de receber o toque, que cai na própria peça: é nela que mora o gesto,
+   e nenhuma dessas mídias é clicável por si (as ações são botões à parte). */
+[data-drag-key] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+[data-drag-key] img,
+[data-drag-key] video {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+/* Link também é arrastável pro sistema, e no iPhone segurá-lo o levanta e cancela o toque. */
+a[data-drag-key] { -webkit-user-drag: none; }
+/* O arraste em si. As transições moram aqui e só existem DURANTE ele: uma `transition-transform` fixa na
+   peça brigava com o motion, que escreve o transform quadro a quadro, e tudo chegava atrasado. */
+:root { --arraste-ms: 180ms; }
+/* O dedo encostou e a peça ainda não foi pega: ela afunda, e a pessoa sabe que foi sentida. */
+[data-drag-tocando] {
+  scale: 0.96;
+  transition: scale 140ms ease-out 40ms;
+}
+/* Segurada parada, a que não se move sobe no lugar: é o primeiro pedaço de ela crescer até abrir. */
+[data-drag-erguida] {
+  z-index: 2;
+  scale: 1.06;
+  transition: scale 140ms ease-out;
+}
+/* As outras abrindo espaço. */
+[data-arrastando] [data-drag-key] {
+  transition: translate var(--arraste-ms) cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* Onde a peça vai cair. */
+[data-drag-lugar] {
+  opacity: 0.35;
+  outline: 2px dashed var(--brand);
+  outline-offset: -2px;
+}
+/* A peça na mão. */
+[data-drag-copia] {
+  z-index: 9999;
+  pointer-events: none;
+  will-change: translate;
+  transition: scale 140ms ease-out, box-shadow 140ms ease-out;
+}
+[data-drag-copia][data-na-mao] {
+  scale: 1.06;
+  box-shadow: 6px 6px 0 0 var(--brand);
+}
+/* As que não se movem se apagam enquanto uma está na mão: antes de soltar já se vê onde ela não entra. */
+[data-drag-fixa] { transition: opacity var(--arraste-ms) ease-out; }
+[data-arrastando] [data-drag-fixa] { opacity: 0.35; }
+/* Por que ela não entra ali, escrito na peça que está na mão (`motivoDaFixa`), acima do dedo. */
+[data-drag-copia][data-motivo]::after {
+  content: attr(data-motivo);
+  position: absolute;
+  inset: 6px 6px auto;
+  z-index: 1;
+  padding: 4px 6px;
+  border: 2px solid var(--brand);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+html[data-arrastando],
+html[data-arrastando] * { cursor: grabbing !important; }
+@media (prefers-reduced-motion: reduce) {
+  [data-drag-tocando],
+  [data-drag-erguida],
+  [data-arrastando] [data-drag-key],
+  [data-drag-fixa],
+  [data-drag-copia] { transition: none; }
 }

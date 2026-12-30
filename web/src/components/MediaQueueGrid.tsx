@@ -1,26 +1,23 @@
-import { useCallback, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Crop, ImagePlus, RefreshCw, X, ImageIcon, Film } from 'lucide-react';
-import { toast } from 'sonner';
 import type { QueuedMedia } from '@/lib/types';
 import { ALLOWED_MIME_TYPES, isVideoMime } from '@/lib/platforms';
 import { useMediaUrl, videoPosterUrl } from '@/lib/useMediaUrl';
+import { moveItem } from '@/lib/gridOrder';
 import { usePressDrag } from '@/lib/usePressDrag';
 
 function Tile({
   item,
   index,
   dragProps,
-  dragClass,
   onRemove,
   onReplaceClick,
   onCropClick,
 }: {
   item: QueuedMedia;
   index: number;
-  /** Tudo que faz o tile arrastar: o drag nativo (ponteiro) e o pressionar-e-arrastar (toque). */
+  /** O que faz o tile arrastar (`usePressDrag`). */
   dragProps: Record<string, unknown>;
-  /** Estado visual do arraste por toque, que não tem imagem de arraste pra mostrar. */
-  dragClass: string;
   onRemove: () => void;
   onReplaceClick: () => void;
   onCropClick?: () => void;
@@ -30,11 +27,11 @@ function Tile({
   const video = isVideoMime(item.mime_type);
 
   return (
-    // Sem `layout` do motion aqui de propósito: com muitos arquivos pesados, animar a posição de
-    // cada tile a cada reordenação travava o arrastar. A troca de ordem é instantânea.
+    // Sem `layout` do motion aqui de propósito: quem move os tiles durante o arraste é o `usePressDrag`,
+    // sem re-renderizar, e ao soltar eles já estão no lugar.
     <div
       {...dragProps}
-      className={`group relative aspect-square cursor-grab overflow-hidden rounded-xl border bg-muted transition-transform active:cursor-grabbing ${dragClass}`}
+      className="group relative aspect-square cursor-grab overflow-hidden rounded-xl border bg-muted"
     >
       {url && !broken ? (
         video ? (
@@ -104,6 +101,7 @@ export function MediaQueueGrid({
   onReplace,
   onCrop,
   onAdd,
+  onRecusado,
 }: {
   items: QueuedMedia[];
   onReorder: (next: QueuedMedia[]) => void;
@@ -113,32 +111,20 @@ export function MediaQueueGrid({
   /** Abre o seletor de arquivos. Vem como um tile pontilhado no fim da grade — o `<input type=file>`
    *  cru ocupava uma linha inteira do formulário pra fazer a mesma coisa. */
   onAdd?: () => void;
+  /** O arquivo escolhido no Trocar não serve. Quem monta a grade diz isso embaixo dela. */
+  onRecusado: (motivo: string) => void;
 }) {
-  const dragKey = useRef<string | null>(null);
   const replaceKey = useRef<string | null>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
 
-  // Um só caminho de "soltou aqui", pros dois gestos — igual ao GridPlanner.
-  const mover = useCallback(
-    (fromKey: string, toKey: string) => {
-      if (!fromKey || fromKey === toKey) return;
-      const next = items.slice();
-      const from = next.findIndex((i) => i.key === fromKey);
-      const to = next.findIndex((i) => i.key === toKey);
-      if (from === -1 || to === -1) return;
-      next.splice(to, 0, next.splice(from, 1)[0]);
-      onReorder(next);
-    },
-    [items, onReorder]
-  );
-
-  const toque = usePressDrag(mover);
-
-  function handleDrop(toKey: string) {
-    const fromKey = dragKey.current;
-    dragKey.current = null;
-    if (fromKey) mover(fromKey, toKey);
+  function mover(fromKey: string, toKey: string): boolean {
+    const from = items.findIndex((i) => i.key === fromKey);
+    const to = items.findIndex((i) => i.key === toKey);
+    if (from === -1 || to === -1 || from === to) return false;
+    onReorder(moveItem(items, from, to));
+    return true;
   }
+  const arraste = usePressDrag(mover);
 
   function handleReplaceClick(key: string) {
     replaceKey.current = key;
@@ -152,7 +138,7 @@ export function MediaQueueGrid({
     replaceKey.current = null;
     if (!file || !key) return;
     if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-      toast.error(`Não suportado: ${file.name} (${file.type || 'tipo desconhecido'}). Use JPEG, PNG, MP4 ou MOV.`);
+      onRecusado(`Não suportado: ${file.name} (${file.type || 'tipo desconhecido'}). Use JPEG, PNG, MP4 ou MOV.`);
       return;
     }
     onReplace(key, file);
@@ -162,7 +148,7 @@ export function MediaQueueGrid({
 
   return (
     // 3 colunas no mobile (tiles maiores, os 3 botões de ação cabem), 4 no desktop.
-    <div ref={toque.containerRef} className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+    <div ref={arraste.containerRef} className="grid grid-cols-3 gap-2 sm:grid-cols-4">
       <input
         ref={replaceInputRef}
         type="file"
@@ -175,20 +161,7 @@ export function MediaQueueGrid({
           key={item.key}
           item={item}
           index={idx}
-          dragProps={{
-            ...toque.itemProps(item.key, true),
-            draggable: true,
-            onDragStart: () => (dragKey.current = item.key),
-            onDragOver: (e: React.DragEvent) => e.preventDefault(),
-            onDrop: () => handleDrop(item.key),
-          }}
-          dragClass={
-            toque.pegou === item.key
-              ? 'scale-95 opacity-50'
-              : toque.pegou && toque.sobre === item.key
-                ? 'outline outline-2 outline-offset-[-2px] outline-brand'
-                : ''
-          }
+          dragProps={arraste.itemProps(item.key, true)}
           onRemove={() => onRemove(item.key)}
           onReplaceClick={() => handleReplaceClick(item.key)}
           onCropClick={onCrop ? () => onCrop(item.key) : undefined}

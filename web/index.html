@@ -2,10 +2,17 @@
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- viewport-fit=cover: a página vai de borda a borda no iPhone (no app e no PWA instalado), e
+         quem tira o conteúdo de baixo do relógio e da barra de início é a classe area-segura. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="icon" type="image/svg+xml" href="/atenta-icon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- PWA: o manifesto é o que deixa instalar ("Adicionar à Tela de Início" / "Instalar app").
+         O service worker é registrado em main.tsx. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="apple-mobile-web-app-title" content="ATENTA" />
     <title>ATENTA!</title>
   </head>
   <body>

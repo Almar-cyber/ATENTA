@@ -26,6 +26,10 @@ on:
       migrations:
         description: 'Migrations novas a aplicar, separadas por vírgula. Vazio = nenhuma (o normal). Aplicar a mesma duas vezes dá erro.'
         required: false
+      # Também sem default, pelo mesmo motivo: vazio tem que significar "o topo da branch".
+      commit:
+        description: 'Commit a publicar (sha). Vazio = o topo da branch escolhida (o normal). Serve pra subir uma mudança de cada vez, ou pra voltar a uma versão anterior.'
+        required: false
       deploy:
         description: 'Publicar o Worker depois das migrations'
         type: boolean
@@ -39,7 +43,11 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
+      # Com `commit`, o que sobe é aquele commit inteiro — Worker, front e as migrations dele —,
+      # não o topo da branch. É o que permite publicar em etapas sem mexer no histórico da branch.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit || github.sha }}
 
       - uses: actions/setup-node@v4
         with:

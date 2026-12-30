@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { toast } from 'sonner';
+import { textoDoErro } from '@/lib/aviso';
+import { InlineAlert } from '@/components/ui/inline-alert';
 import { requestPasswordReset, resetPassword, signIn, signUp } from '@/lib/auth';
 import { getPublicConfig, joinWaitlist } from '@/lib/api';
 import { Button } from '@/components/ui/button';
@@ -40,7 +41,9 @@ const COPY: Record<Mode, { title: string; cta: string; alt: Mode; altLabel: stri
 };
 
 export function AuthView({ onAuthenticated }: { onAuthenticated: () => void }) {
-  const [mode, setMode] = useState<Mode>('in');
+  // Os botões "Comece grátis" da landing chegam com `?criar=1`: quem clicou ali não tem conta, e cair em
+  // "Entrar" pedia mais um clique (e uma senha que a pessoa não tem) logo na chegada.
+  const [mode, setMode] = useState<Mode>(() => (new URLSearchParams(window.location.search).get('criar') === '1' ? 'up' : 'in'));
   // `null` = ainda perguntando. Começa otimista só depois da resposta: enquanto não sabe, o botão
   // de criar conta fica quieto, em vez de piscar de "Criar conta" pra "Entrar na lista".
   const [signupOpen, setSignupOpen] = useState<boolean | null>(null);
@@ -55,6 +58,9 @@ export function AuthView({ onAuthenticated }: { onAuthenticated: () => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  // O que o envio respondeu, DENTRO do formulário e não num aviso no pé da tela: no celular é ali que fica
+  // o teclado, e "senha errada" apareceria atrás dele.
+  const [retorno, setRetorno] = useState<{ tom: 'danger' | 'info'; texto: string } | null>(null);
   // Quem pediu menos movimento no sistema recebe o vídeo PARADO no primeiro quadro, não a ausência
   // dele: o painel, a moldura e a legenda continuam existindo, e só o movimento sai. Esconder o
   // painel inteiro abriria um buraco na composição pra quem só queria menos animação.
@@ -102,34 +108,51 @@ export function AuthView({ onAuthenticated }: { onAuthenticated: () => void }) {
   // Falha aqui não trava a tela: sem resposta, assume fechado — que é o padrão do servidor. O erro
   // oposto seria pior (oferecer "criar conta" e a pessoa levar a recusa depois de digitar tudo).
   useEffect(() => {
+    const aoSaber = (aberto: boolean) => {
+      setSignupOpen(aberto);
+      // Veio da landing pra criar conta e o cadastro está fechado: a lista de espera é o caminho.
+      if (!aberto) setMode((m) => (m === 'up' ? 'wait' : m));
+    };
     getPublicConfig()
-      .then((c) => setSignupOpen(c.signup_open))
-      .catch(() => setSignupOpen(false));
+      .then((c) => aoSaber(c.signup_open))
+      .catch(() => aoSaber(false));
+    // O pedido vale pra esta chegada. Na URL, ele reabriria "Criar conta" pra quem sair da conta depois.
+    if (new URLSearchParams(window.location.search).get('criar') === '1') window.history.replaceState({}, '', '/app');
   }, []);
 
   const copy = COPY[mode];
+
+  // A resposta é do formulário em que se estava: outro formulário começa limpo.
+  function trocarPara(m: Mode) {
+    setMode(m);
+    setRetorno(null);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
     setBusy(true);
+    setRetorno(null);
     try {
       if (mode === 'redefinir') {
         if (!tokenReset) throw new Error('Link inválido ou expirado. Peça um novo em "Esqueci minha senha".');
         await resetPassword(password, tokenReset);
-        toast.success('Senha alterada. Entre com ela.');
         setPassword('');
         setMode('in');
+        setRetorno({ tom: 'info', texto: 'Senha alterada. Entre com ela.' });
       } else if (mode === 'wait') {
         await joinWaitlist(email, name);
-        toast.success('Pronto! Avisamos assim que abrir uma vaga.');
         setMode('in');
+        setRetorno({ tom: 'info', texto: 'Pronto! Avisamos assim que abrir uma vaga.' });
       } else if (mode === 'forgot') {
         await requestPasswordReset(email);
         // Mensagem igual exista ou não a conta: dizer "esse e-mail não está cadastrado" entrega a
         // quem tentar adivinhar quais e-mails têm conta aqui.
-        toast.success('Se houver uma conta com esse e-mail, o link de recuperação chega em instantes.');
         setMode('in');
+        setRetorno({
+          tom: 'info',
+          texto: 'Se houver uma conta com esse e-mail, o link de recuperação chega em instantes.',
+        });
       } else if (mode === 'up') {
         await signUp(email, password, name || email.split('@')[0]);
         onAuthenticated();
@@ -138,7 +161,7 @@ export function AuthView({ onAuthenticated }: { onAuthenticated: () => void }) {
         onAuthenticated();
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Não foi possível completar.');
+      setRetorno({ tom: 'danger', texto: textoDoErro(err, 'Não foi possível completar.') });
     } finally {
       setBusy(false);
     }
@@ -148,7 +171,7 @@ export function AuthView({ onAuthenticated }: { onAuthenticated: () => void }) {
     // Split: formulário à esquerda, vídeo à direita. Separar os dois é o que permite o vídeo ficar
     // LIMPO — enquanto ele era fundo do formulário, todo texto por cima dependia de um véu, e o véu
     // era o que o transformava em textura borrada. Cada lado agora resolve o seu.
-    <div className="flex min-h-dvh bg-secondary">
+    <div className="area-segura flex min-h-dvh bg-secondary">
       <div className="flex w-full flex-col items-center justify-center px-4 py-10 lg:w-1/2">
         <motion.div
           initial={{ opacity: 0, y: 12 }}
@@ -221,11 +244,17 @@ export function AuthView({ onAuthenticated }: { onAuthenticated: () => void }) {
           {mode === 'in' && (
             <button
               type="button"
-              onClick={() => setMode('forgot')}
+              onClick={() => trocarPara('forgot')}
               className="mb-4 text-sm font-medium text-accent-foreground underline-offset-4 hover:underline"
             >
               Esqueci minha senha
             </button>
+          )}
+
+          {retorno && (
+            <InlineAlert tone={retorno.tom} role={retorno.tom === 'danger' ? 'alert' : 'status'} className="mt-3 text-sm">
+              {retorno.texto}
+            </InlineAlert>
           )}
 
           <Button type="submit" size="lg" className="mt-3 w-full" disabled={busy}>
@@ -237,7 +266,7 @@ export function AuthView({ onAuthenticated }: { onAuthenticated: () => void }) {
             // Com o cadastro fechado, "Não tenho conta" leva à LISTA, não ao formulário que vai
             // recusar. Enquanto a resposta do /api/config não chegou (null), segue o caminho
             // fechado — errar pro lado da lista custa um clique; errar pro outro custa o beco.
-            onClick={() => setMode(copy.alt === 'up' && signupOpen !== true ? 'wait' : copy.alt)}
+            onClick={() => trocarPara(copy.alt === 'up' && signupOpen !== true ? 'wait' : copy.alt)}
             className="mt-4 w-full text-sm font-medium text-accent-foreground underline-offset-4 hover:underline"
           >
             {copy.altLabel}
@@ -248,7 +277,7 @@ export function AuthView({ onAuthenticated }: { onAuthenticated: () => void }) {
           {mode === 'wait' && (
             <button
               type="button"
-              onClick={() => setMode('up')}
+              onClick={() => trocarPara('up')}
               className="mt-2 w-full text-sm text-muted-foreground underline-offset-4 hover:underline"
             >
               Recebi um convite

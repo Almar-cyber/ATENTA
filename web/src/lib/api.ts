@@ -90,6 +90,8 @@ export interface ProximoPost {
   scheduled_for: string;
   titulo: string | null;
   formato: string | null;
+  /** Story do "eu posto no app": sai pela sua mão, não pelo poller. */
+  voce_posta: boolean;
   media: Media | null;
 }
 
@@ -103,6 +105,8 @@ export interface ProximoPost {
 export interface Summary {
   /** Destinos por status. Status sem nenhum destino simplesmente não aparece na chave. */
   por_status: Partial<Record<PostStatus, number>>;
+  /** Já mandou algum post pra fila por aqui (importado não conta). Ver `lib/primeirosPassos.ts`. */
+  ja_agendou: boolean;
   atencao: {
     /** Rascunhos cuja data já passou — não vão publicar sozinhos, e ninguém vai procurá-los. */
     rascunhos_vencidos: number;
@@ -124,10 +128,31 @@ export interface Summary {
      * zerar. Ver `TESTE_DECISAO_*` em `src/api.ts`.
      */
     testes_para_decidir: number;
+    /**
+     * Stories do "eu posto no app" cuja hora chegou. O poller nunca os publica — o aviso É o que
+     * acontece na hora marcada, e eles só saem da conta com "Já postei" ou cancelando. Não entram
+     * em `atrasados`: o atraso ali é da varredura, e aqui não há varredura nenhuma.
+     */
+    stories_para_postar: number;
   };
   proximos: ProximoPost[];
   /** O teste mais antigo esperando decisão — é nele que a pendência abre. */
   teste_a_decidir: { post_id: string; target_id: string } | null;
+  /** O Story mais cedo esperando você postar — numa sequência, o primeiro quadro. */
+  story_a_postar: { post_id: string; target_id: string } | null;
+}
+
+/**
+ * As redes que este Worker tem credencial pra conectar ('meta' cobre Instagram e Facebook), ou `null`
+ * se não deu pra saber. Sem resposta a tela oferece todas, como sempre fez.
+ */
+export async function getRedesDisponiveis(): Promise<string[] | null> {
+  try {
+    const r = await req<{ redes?: string[] }>('/api/app');
+    return r.redes ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export function getSummary(): Promise<Summary> {
@@ -208,6 +233,13 @@ export function getFollowers(): Promise<{ followers: FollowerRow[] }> {
   return req('/api/metrics/followers');
 }
 
+/** Um post com todos os destinos dele, seja qual for o filtro da lista de onde ele veio. */
+export async function getPostInteiro(id: string): Promise<Post> {
+  const { posts } = await req<{ posts: Post[] }>(`/api/posts?post_id=${encodeURIComponent(id)}`);
+  if (!posts[0]) throw new Error('Este post não existe mais.');
+  return posts[0];
+}
+
 export function getPosts(params: { status?: string; platform?: string; limit?: number } = {}): Promise<{ posts: Post[] }> {
   const q = new URLSearchParams();
   if (params.status) q.set('status', params.status);
@@ -219,7 +251,8 @@ export function getPosts(params: { status?: string; platform?: string; limit?: n
 export interface CreatePostPayload {
   title?: string;
   body: string;
-  scheduled_for: string;
+  /** Só pode faltar em rascunho: aí ele fica sem data. */
+  scheduled_for?: string;
   target_account_ids: string[];
   media_asset_ids?: string[];
   youtube_privacy_status?: string;
@@ -228,6 +261,11 @@ export interface CreatePostPayload {
   instagram_format?: string;
   /** 'MANUAL' | 'SS_PERFORMANCE' — publica o Reel como teste, só pra quem não segue a conta. */
   instagram_trial_graduation?: string;
+  /** Mesmo id em todos os posts de uma sequência de Stories: é o que faz o servidor publicar um
+   *  quadro só depois que o anterior saiu. */
+  instagram_story_sequence?: string;
+  /** Story do Instagram que você posta no app: o poller não publica, o sino avisa na hora. */
+  instagram_story_lembrete?: boolean;
   cover_media_id?: string;
   cover_timestamp_ms?: number;
   save_as?: 'draft';
@@ -370,10 +408,29 @@ export interface FeedItem {
   caption: string | null;
   published_at: string | null;
   is_video: boolean;
+  /** Reel no perfil (`media_product_type` da Meta) — é o que entra na aba Reels do Planejar. */
+  is_reel: boolean;
+  is_carousel: boolean;
 }
 
-// Feed real da conta (busca ao vivo na API da rede). Só Instagram e YouTube.
-export function getAccountFeed(accountId: string): Promise<{ items: FeedItem[]; error?: string }> {
+/**
+ * O cabeçalho do perfil do Instagram (foto, nome, bio, contagens), ao vivo como o feed. `null` =
+ * a Meta não respondeu: a tela mostra o que sabe da conta e segue, porque a grade não depende disso.
+ */
+export interface FeedProfile {
+  username: string | null;
+  name: string | null;
+  biography: string | null;
+  profile_picture_url: string | null;
+  followers_count: number | null;
+  follows_count: number | null;
+  media_count: number | null;
+}
+
+// Feed real da conta (busca ao vivo na API da rede). Só Instagram e YouTube; o perfil, só Instagram.
+export function getAccountFeed(
+  accountId: string
+): Promise<{ items: FeedItem[]; profile?: FeedProfile | null; error?: string }> {
   return req(`/api/feed/${accountId}`);
 }
 
@@ -436,8 +493,21 @@ export function cancelTarget(id: string): Promise<{ ok: true }> {
   return req(`/api/post-targets/${id}/cancel`, { method: 'POST' });
 }
 
-export function queueTarget(id: string): Promise<{ ok: true }> {
-  return req(`/api/post-targets/${id}/queue`, { method: 'POST' });
+/** "Já postei": o Story que você ia postar no app saiu. Só vale pra destino marcado como lembrete. */
+export function marcarPostado(id: string): Promise<{ ok: true }> {
+  return req(`/api/post-targets/${id}/postei`, { method: 'POST' });
+}
+
+// Rascunho → fila. Sem data, ou com a data vencida, o servidor recusa se não vier uma aqui. Devolve a
+// que ficou: num quadro de uma sequência de Stories, pode ser alguns minutos depois da pedida.
+export function queueTarget(id: string, scheduledFor?: string): Promise<{ ok: true; scheduled_for: string }> {
+  return req(`/api/post-targets/${id}/queue`, {
+    method: 'POST',
+    ...(scheduledFor && {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scheduled_for: scheduledFor }),
+    }),
+  });
 }
 
 // Cancelado/falhou volta pra rascunho (não pra fila — a data original pode já ter passado).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { moveItem, planGridOrder } from '../web/src/lib/gridOrder.js';
+import { aplicarPlano, destinoDaPeca, moveItem, planGridOrder } from '../web/src/lib/gridOrder.js';
 import type { Movable } from '../web/src/lib/gridOrder.js';
 
 // A matemática de reordenação da grade — e o único arquivo do projeto cujo próprio comentário diz
@@ -136,6 +136,57 @@ describe('planGridOrder', () => {
     for (const iso of Object.values(plano.previewAt)) {
       expect(Number.isNaN(Date.parse(iso))).toBe(false);
     }
+  });
+});
+
+describe('destinoDaPeca', () => {
+  const moveis = ['a', 'b', 'c'];
+
+  it('entre duas peças que ainda vão sair, é a posição da outra', () => {
+    expect(destinoDaPeca(moveis, 'c', 'a')).toEqual({ de: 2, pra: 0 });
+  });
+
+  it('solta num publicado, vai pro lugar mais perto dele: o fim do que ainda vai sair', () => {
+    expect(destinoDaPeca(moveis, 'a', 'feed:1')).toEqual({ de: 0, pra: 2 });
+  });
+
+  it('nada muda quando ela já está lá, ou quando quem se arrasta é o publicado', () => {
+    expect(destinoDaPeca(moveis, 'c', 'feed:1')).toBeNull();
+    expect(destinoDaPeca(['a'], 'a', 'feed:1')).toBeNull();
+    expect(destinoDaPeca(moveis, 'b', 'b')).toBeNull();
+    expect(destinoDaPeca(moveis, 'feed:1', 'a')).toBeNull();
+  });
+});
+
+describe('aplicarPlano — a tela muda antes de o servidor responder', () => {
+  const posts = [
+    { id: 'a', scheduled_for: '2026-03-03T12:00:00.000Z' },
+    { id: 'b', scheduled_for: '2026-03-02T12:00:00.000Z' },
+    { id: 'fora', scheduled_for: '2026-01-01T12:00:00.000Z' },
+  ];
+  const ideias = [
+    { id: 'i1', sort_at: '2026-01-05T00:00:00.000Z' },
+    { id: 'i2', sort_at: '2026-01-04T00:00:00.000Z' },
+  ];
+
+  it('dá a cada post o horário que o servidor vai gravar: o mais cedo pro que fica por último', () => {
+    // O servidor recebe `postOrder` invertido e distribui os horários do mais cedo pro mais tarde.
+    const plano = planGridOrder([post('b', posts[1].scheduled_for), post('a', posts[0].scheduled_for)]);
+    const horarios = [posts[0].scheduled_for, posts[1].scheduled_for].sort();
+    const doServidor = Object.fromEntries(plano.postOrder.slice().reverse().map((id, i) => [id, horarios[i]]));
+
+    expect(plano.postAt).toEqual(doServidor);
+    const depois = aplicarPlano(posts, ideias, plano).posts;
+    expect(depois.map((p) => p.scheduled_for)).toEqual([posts[1].scheduled_for, posts[0].scheduled_for, posts[2].scheduled_for]);
+  });
+
+  it('a ideia solta na frente do agendado fica na frente dele, e quem não entrou no arranjo não muda', () => {
+    const plano = planGridOrder([ideia('i1'), post('a', posts[0].scheduled_for)]);
+    const depois = aplicarPlano(posts, ideias, plano);
+
+    expect(Date.parse(depois.ideias[0].sort_at)).toBeGreaterThan(Date.parse(posts[0].scheduled_for));
+    expect(depois.ideias[1]).toBe(ideias[1]);
+    expect(depois.posts[2]).toBe(posts[2]);
   });
 });
 

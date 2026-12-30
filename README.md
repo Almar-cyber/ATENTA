@@ -11,11 +11,11 @@ recursos abaixo (D1, R2) continuam com o nome antigo de propósito: renomear um 
 exigiria recriar o recurso, e `social-scheduler`/`social-scheduler-media` são só identificadores
 internos, não aparecem pra ninguém.
 
-Existe um segundo Worker chamado `social-scheduler` na mesma conta, criado em 18/08/2026 pelos
-deploys da branch `main` enquanto ela era um tronco separado. Ele não atende domínio nenhum, mas
-aponta pro MESMO D1, então continua com um Cron Trigger próprio publicando da fila. Com os dois
-troncos unificados ele virou duplicata: apague com `npx wrangler delete --name social-scheduler`
-depois de conferir no painel da Cloudflare que ele não tem secret que o `atenta` não tenha.
+Existiu um segundo Worker chamado `social-scheduler`, criado em 18/08/2026 pelos deploys da branch
+`main` enquanto ela era um tronco separado, com cron próprio e o MESMO D1 — ou seja, publicando da
+fila com código velho. Em 18/12/2026 ele já não existia na conta, e nenhum Worker além do `atenta`
+usa o D1 da fila (conferido pela API). Se algum dia aparecer outro Worker com esse `database_id` e um
+cron, é o mesmo problema: ele publica da fila sem conhecer as regras novas.
 
 ## Stack
 
@@ -45,6 +45,8 @@ wrangler d1 execute social-scheduler --remote --file=migrations/0013_ideas.sql  
 wrangler d1 execute social-scheduler --remote --file=migrations/0014_tags.sql           # pilares de conteúdo
 wrangler d1 execute social-scheduler --remote --file=migrations/0018_ai_usage.sql       # teto diário da legenda por IA
 wrangler d1 execute social-scheduler --remote --file=migrations/0019_media_uploads.sql  # dono de cada upload em partes
+wrangler d1 execute social-scheduler --remote --file=migrations/0022_conta_por_dono.sql  # mesma conta de rede em dois logins
+wrangler d1 execute social-scheduler --remote --file=migrations/0023_sem_data.sql       # rascunho sem data (aplicar ANTES do código que a lê)
 wrangler r2 bucket create social-scheduler-media
 wrangler secret put TOKEN_ENCRYPTION_KEY     # valor: `openssl rand -base64 32`
 npm run deploy                               # builda o front (web/ → dist/) e faz wrangler deploy
@@ -57,7 +59,8 @@ Para o CLI local que sobrou (`queue`, só leitura), copiar `.env.example` para `
 ## Conectar contas pelo app (Conexões)
 
 Depois de deployado, dá pra conectar LinkedIn / Meta (Instagram + Facebook) / Pinterest / TikTok
-**direto no dashboard**: header → **Conexões** → botão **Conectar** de cada rede. O fluxo abre o
+**direto no dashboard**: header → **Conexões** → botão **Conectar** de cada rede, que mostra antes o que
+aquela rede pede e por quê (`web/src/lib/permissoes.ts`). O fluxo abre o
 consentimento da plataforma e, ao voltar, o Worker grava a conta (nome puxado automático da API) e
 mostra "conta conectada com sucesso". **É o único caminho** — os CLIs `*-auth-url` e `youtube-auth`
 foram removidos: eles gravavam a conta sem dono, e desde que a identidade passou a vir da sessão uma
@@ -65,7 +68,8 @@ conta sem dono é invisível pra todo mundo (toda consulta filtra por `owner_id`
 o poller publicando por um fantasma. O callback agora recusa conexão sem dono no `state`.
 
 - **Múltiplas contas por rede** (ex.: dois Instagrams): a migração `0002_accounts_multi.sql` troca o
-  `unique(platform)` por `unique(platform, external_account_id)` — **já aplicada no remoto**. Na Meta,
+  `unique(platform)` por `unique(platform, external_account_id)` — **já aplicada no remoto** —, e a `0022`
+  leva a unicidade pra dentro de cada login: a mesma conta pode estar em dois (agência e cliente). Na Meta,
   conecta todas as contas que você autorizar no consentimento; na hora de postar, você escolhe em qual
   conta no compositor.
   Nota pra quem for reaplicar em outro banco: ela dropa e recria `post_targets`/`post_target_media`
@@ -149,7 +153,10 @@ O que dá pra fazer:
   da mesma conta, não entre fornecedores, porque um segundo fornecedor tiraria o dado da Cloudflare
   e obrigaria a atualizar a declaração enviada à Meta.
 - **Rascunhos** — "Salvar como rascunho" grava com status `draft` (sem passar pela validação de
-  mídia, já que a ideia é capturar antes de estar pronto); "Mover p/ fila" promove pra `queued`.
+  mídia, já que a ideia é capturar antes de estar pronto). Se você não escolheu a hora, ele fica
+  **sem data**: aparece no grupo "Sem data", no topo da Lista, e não no calendário nem no Planejar, que
+  mostram a ordem em que as coisas saem. "p/ fila" promove pra `queued`; sem data, ou com a data já
+  vencida, ele pergunta quando publicar antes de mandar.
 - **Duplicar** — copia um post existente pro formulário reaproveitando a mídia já no R2 (sem
   re-upload), pra republicar em outra data ou outra conta.
 - **Pré-visualização** — abaixo do formulário, um card por conta selecionada mostra como o post
@@ -159,11 +166,13 @@ O que dá pra fazer:
   de detalhe de qualquer post agendado ("Como vai ficar").
 - **Consultar** — a **Agenda** tem três visões, alternáveis por aba (inspirado no calendário
   editorial de ferramentas como mLabs/Buffer/Later): **lista** agrupada por dia, com thumbnail real
-  da mídia; uma **semana** de horas × dias; e um **calendário mensal** com um chip por post em cada
-  dia (cor da borda = plataforma; passar o mouse abre um cartão com a thumbnail, a legenda, a conta
-  e o status). O status aparece na própria peça, não só na coluna de badge: borda tracejada =
-  rascunho, ⚠ + fundo vermelho = falhou. Clicar num chip abre o detalhe; clicar num dia vazio já
-  pré-preenche a data no formulário. Filtros por status, plataforma e conta. Atualiza sozinho a cada
+  da mídia; uma **semana** de horas × dias; e um **calendário mensal**. No computador ele tem um chip
+  por post em cada dia (cor da borda = plataforma; passar o mouse abre um cartão com a thumbnail, a
+  legenda, a conta e o status); no celular, o mês inteiro cabe na tela, com a foto do post dentro do dia,
+  e tocar num dia lista embaixo o que ele tem. A semana no celular mostra os sete dias do mesmo jeito e, embaixo,
+  a semana inteira, dia por dia, com os vazios à vista. O status aparece na própria peça, não só na coluna de badge: borda tracejada =
+  rascunho, ⚠ + fundo vermelho = falhou. Clicar num chip abre o detalhe; clicar num dia vazio
+  (no celular, o **Criar** ou o **+** do dia) já pré-preenche a data no formulário. Filtros por status, plataforma e conta. Atualiza sozinho a cada
   60s (só com a aba visível; ao voltar pra aba, atualiza na hora).
 - **Alerta no topo** — barra vermelha quando algum post falhou ou alguma conta precisa
   reautenticar; clicar nela filtra a lista pelas falhas. Compensa em parte a falta de e-mail
@@ -174,20 +183,42 @@ O que dá pra fazer:
   `draft` (não pra fila: a data original já pode ter passado, e voltar direto pra fila publicaria na
   varredura seguinte), limpando o erro e a contagem de tentativas; de rascunho, você escolhe a nova
   data e manda pra fila. **Excluir** apaga o destino de vez — e o post junto, se era o último destino
-  dele. Só não dá enquanto está `publishing`/`processing`, que é quando o poller já está falando com
-  a plataforma. Editar também passou a valer pra cancelado/falhou (é o caso de reaproveitar a peça);
+  dele. Antes de apagar, uma confirmação diz o alcance: sai do ATENTA, e o que já foi publicado
+  continua na rede. Só não dá enquanto está `publishing`/`processing`, que é quando o poller já está
+  falando com a plataforma. Editar também passou a valer pra cancelado/falhou (é o caso de reaproveitar a peça);
   ao salvar, esses destinos voltam como rascunho.
+- **Excluir a conta** — menu da conta → **Configurações** → **Excluir conta**, confirmando com a senha. Apaga na hora
+  tudo o que está no ATENTA (posts, contas conectadas, ideias, arquivos, métricas); o que já foi
+  publicado continua nas redes, que é de onde só a própria pessoa pode apagar. Antes era por
+  e-mail — a App Store e o Google Play exigem que comece dentro do app.
+- **Instalar como app (PWA)** — no iPhone, Safari → Compartilhar → **Adicionar à Tela de Início**;
+  no Android e no computador, o Chrome oferece **Instalar app**. Abre em tela cheia, com o ícone do
+  ATENTA, direto em `/app`. Sem rede, mostra uma página "Sem conexão" em vez do erro do navegador.
+  O service worker (`web/public/sw.js`) não guarda o site, então cada publicação chega na hora
+  também pra quem instalou. No iPhone o app instalado tem login próprio, separado do Safari.
+- **App de iPhone** — em teste, ainda fora da App Store. Ver a seção [App de iPhone](#app-de-iphone).
 
 ### Planejar (a grade do perfil, arrastável)
 
-**Planejar** é um destino próprio no cabeçalho — Painel · Agenda · Planejar · Insights — e não uma
+**É onde o app abre pra quem tem Instagram conectado**, já no seu perfil. Quem não tem abre no Painel, com os
+primeiros passos. Quando nada novo está planejado, o primeiro quadrado da grade é o lugar da **próxima peça**:
+tocar pergunta se é um **Reel** ou um **Post** e abre o editor já com a conta e o formato. A terceira opção,
+"Só ver uma foto na grade", põe a foto no perfil antes de existir data ou legenda.
+
+**Planejar** é um destino próprio da navegação — Planejar · Painel · Agenda · Insights, na barra de baixo no
+celular e ao lado do logo no computador — e não uma
 quarta aba da Agenda, que é onde nasceu. Duas das três peças que ele mostra não são post agendado
 (o publicado vem do feed real da conta, a ideia não tem data), o `IdeaSidebar` ao lado é uma
 funcionalidade inteira, e enquanto era aba ele herdava os **filtros da Agenda**: filtrar por
 "rascunho" apagava os publicados, que são justamente as âncoras contra as quais se planeja.
 
-A tela monta a grade 3-colunas do perfil, mais novo no canto superior esquerdo, com as
-**três** coisas que compõem a aparência do feed:
+A tela imita o **perfil do app do Instagram** — @ no topo, foto, posts/seguidores/seguindo, bio,
+abas e a grade — com os dados reais da conta. No celular ela ocupa a tela inteira e as ideias
+ficam numa aba ao lado da Grade; no computador o perfil é um painel da largura de um celular, com as
+ideias num card ao lado.
+
+A grade tem 3 colunas, mais novo no canto superior esquerdo, com as **três** coisas que compõem a
+aparência do feed:
 
 | Peça | De onde vem | Arrasta? |
 | --- | --- | --- |
@@ -195,20 +226,42 @@ A tela monta a grade 3-colunas do perfil, mais novo no canto superior esquerdo, 
 | **Publicado** | seu registro + o feed real da conta (`GET /api/feed/:accountId`, ao vivo na API do Instagram) | ❌ é âncora, já saiu |
 | **Prévia** | imagem solta que você joga na grade só pra ver a capa — não é post, não tem legenda, conta nem data | ✅ |
 
-Arrastar reordena, e cada espécie se move de um jeito:
+**O que ainda vai sair fica sempre na frente do que já foi publicado**, como no Instagram, seja qual for a
+data em que a ideia foi anotada. E a ideia cuja arte já está num post da grade não aparece de novo.
+
+Arrastar reordena: no celular, segure um instante e leve; no computador, clique e leve. A peça segue o dedo, as
+outras abrem espaço, e a ordem vale assim que você solta (se o servidor recusar, ela volta e a tela diz por
+quê). Perto da borda a grade rola sozinha, e Esc devolve a peça. Cada espécie se move de um jeito:
 
 - **Agendado**: os **horários não mudam de valor** — o conjunto de `scheduled_for` é o mesmo, só é
   redistribuído na nova ordem (o tile que passou a ser o mais antigo fica com o horário mais cedo).
   Dá pra decidir a estética sem inventar data nem deixar buraco. `POST /api/posts/reschedule` faz
-  essa permutação no servidor.
+  essa permutação no servidor, e recusa a troca que daria uma data já vencida a um post da fila (ele
+  sairia na hora).
 - **Ideia**: não tem horário de publicação, só um `sort_at` que é interpolado entre os agendados
   vizinhos — ela cabe entre dois posts sem empurrar nenhum.
 
+**Segurar parado** abre a peça grande, inteira, com o que dá pra fazer com ela logo abaixo: editar, mandar pra
+fila, duplicar, excluir, ou abrir no Instagram o que já saiu (na ideia, agendar e remover). No computador
+vale também o clique direito. Se o dedo andar, ela volta a ser arraste. O toque simples continua abrindo o
+detalhe do post.
+
 O botão **Desfazer** restaura o arranjo anterior (um passo). O que já foi publicado nunca entra na
-permutação; arrastar pra cima de um explica isso em vez de não fazer nada.
+permutação; soltar uma peça em cima de um publicado a põe encostada nele, no fim do que ainda vai sair.
 
 Com mais de um Instagram conectado, o perfil da grade se escolhe num seletor no cabeçalho da tela:
 uma grade é UM perfil, e misturar dois desenharia um feed que nenhum dos dois vai ter.
+
+Ao lado da Grade fica a aba **Reels**: só os Reels do perfil (publicados, agendados e rascunhos), em
+9:16, como o app mostra. Ela não arrasta — a ordem é a da publicação, e quem decide a ordem é a
+Grade. E a **foto do perfil** tem um "+" no canto: tocar abre Reel, Post ou Story. Reel e Post abrem o
+compositor já com aquela conta marcada e o formato escolhido; Story abre a galeria direto (ver "Story
+primeiro", mais abaixo).
+
+Com Story nas últimas ou nas próximas 24h, a foto ganha o **anel**, como no app — só que ele diz o
+status, não se foi visto: um arco por Story, roxo na fila, tracejado em rascunho, vermelho se falhou,
+cinza se já está no ar. Tocar abre os Stories em sequência, crescendo da foto, com o estado de cada um
+e um atalho pro detalhe; o "+" continua no canto pra criar.
 
 ### Ideias (a lista ao lado da grade)
 
@@ -275,6 +328,55 @@ dashboard localmente (`npm run dev`), crie um `.dev.vars` (gitignored) com pelo 
 `DASHBOARD_PASSWORD=qualquercoisa` e `TOKEN_ENCRYPTION_KEY=...` — o Wrangler carrega esse arquivo
 sozinho como secrets locais, sem precisar de `wrangler secret put`.
 
+## App de iPhone
+
+`web/ios/` é um app de iPhone feito com **Capacitor 9** que **carrega o site publicado**
+(`server.url` em `web/capacitor.config.ts`), em vez de levar uma cópia dele. Duas consequências:
+cada `npm run deploy` atualiza o app também, sem passar pela revisão da Apple; e o login é o mesmo
+cookie de sessão do site. O que ele acrescenta ao site é o que o navegador não alcança, e o site só
+usa isso quando se vê dentro do app (`web/src/lib/nativo.ts`):
+
+- **Abrir no Instagram** — no painel do Story do "eu posto no app", leva a foto (ou o vídeo de até
+  20s) direto pro editor de Story do Instagram, com a nota junto como texto copiado. É o "Sharing to
+  Stories" da Meta: o arquivo vai pela área de transferência e o Instagram é aberto por
+  `instagram-stories://share?source_application=<ID do app da Meta>`. O ID vem do servidor
+  (`GET /api/app`, que lê o `META_APP_ID` do Worker), não fica copiado no app. Sem o Instagram
+  instalado, ou vídeo mais longo, o botão é **Compartilhar** (a folha do sistema).
+- **Aviso na hora do Story** — cada Story do "eu posto no app" na fila vira um aviso marcado no
+  próprio iPhone (notificação local), que toca com o app fechado; tocar abre o painel daquele Story.
+  Uma sequência avisa uma vez. Não passa por servidor nem por conta da Apple, e por isso só fica
+  sabendo de uma mudança de horário feita no computador quando o app abre de novo.
+- **Conectar abre o Safari** — por enquanto: o Google recusa login dentro de app que mostra página, e
+  nas outras redes a volta do consentimento cairia no Safari sem o cookie da conexão. A conta
+  conectada lá aparece no app no recarregar seguinte.
+
+O resto é o site: o lado nativo inteiro é um arquivo (`web/ios/App/App/AtentaNativo.swift`) e a
+casca que o Capacitor gera.
+
+**Compilar não precisa de Mac.** O workflow **App iPhone** (`.github/workflows/ios.yml`) roda nas
+máquinas Mac do GitHub (de graça, porque o repositório é público): compila pro simulador, abre o app
+num iPhone simulado e guarda uma captura da tela em *Artifacts*. Roda sozinho quando algo do app muda.
+Rodado pelo botão com **testflight** marcado, também assina e manda pro TestFlight. Pra isso:
+
+1. No [App Store Connect](https://appstoreconnect.apple.com), **Apps → +** → novo app, com o
+   identificador **`co.atenta.app`** (se ele não aparecer na lista, registre antes em developer.apple.com
+   → Identifiers). Esse identificador fica gravado no app pra sempre.
+2. Em **Usuários e acesso → Integrações → Chaves da API do App Store Connect**, crie uma chave com
+   acesso **Admin** (é o que deixa o Xcode criar sozinho o certificado e o perfil de distribuição) e
+   baixe o `.p8` — ele só pode ser baixado uma vez.
+3. No GitHub, **Settings → Secrets and variables → Actions**, grave `ASC_KEY_ID`, `ASC_ISSUER_ID`,
+   `ASC_KEY_P8` (o conteúdo inteiro do `.p8`) e `APPLE_TEAM_ID` (developer.apple.com → Account →
+   Membership).
+4. **Actions → App iPhone → Run workflow**, com **testflight** marcado. O build aparece no
+   TestFlight alguns minutos depois, quando a Apple termina de processar.
+
+Pra mexer no projeto do Xcode: `npm run app:sync` dentro de `web/` (gera a página "Sem conexão" do
+app em `web/app-shell/` e copia a configuração e os plugins). **O Capacitor 9 exige Node 24**, e é
+essa a versão do workflow. Um arquivo Swift novo precisa entrar também no
+`project.pbxproj` (o projeto não usa as pastas sincronizadas do Xcode). E o caminho inicial
+(`server.appStartPath`) precisa existir como pasta no `webDir`, mesmo o app abrindo o site da
+internet: sem ela o Capacitor encerra o app ao abrir. O `scripts/app-shell.mjs` cria essa pasta.
+
 ## Carrossel e Stories
 
 Anexar 2+ arquivos no dashboard cria um carrossel. Cada plataforma tem regras diferentes, e o
@@ -338,13 +440,50 @@ e no sino um "Reel de teste rodou — decidir no app do Instagram", que abre o p
 O lembrete some sozinho depois de 7 dias, porque a graduação acontece fora daqui e ele não teria como
 se apagar ao ser atendido.
 
+**Story primeiro**: o Story não passa mais pelo formulário de post. Tocar em **Story** — no **Novo**
+(no computador, **Criar**) ou no "+" da foto do perfil, no Planejar — abre a galeria do aparelho no mesmo toque, e o
+que você escolhe já aparece tocando em tela cheia, como no app: dá pra reordenar arrastando as
+miniaturas, tirar, acrescentar, ver as faixas que o Instagram cobre e escrever a nota. Depois, "Próximo"
+(no celular) pede só o que o Story tem: quando sai (Agora, hoje 18:00, amanhã 9:00 ou outra hora), quem
+publica e a nota. Foto que não é 9:16 entra inteira, com um degradê das cores dela atrás — que é o
+que o app faz, e que a API não promete fazer sozinha —, e "Preencher a tela" recorta. PNG vira JPEG,
+porque é o único formato de imagem que a API de publicação aceita.
+
+**Layout**: a ferramenta **Layout**, no editor de Story, junta 2, 3, 4 ou 6 fotos num Story só — é o
+Layout da câmera de Story do app, com o mesmo nome, o mesmo ícone e os mesmos modelos na ordem da
+paleta de lá, pra quem já usa o Instagram reconhecer sem explicação. (Não se chama "Colagem" porque, no
+app, Colagem é outra ferramenta, a animada.) As fotos entram na ordem da fita; cada caixa enquadra
+arrastando, aproxima pelo controle (ou com pinça) e troca de lugar segurando e levando pra outra caixa;
+caixa vazia escolhe da galeria. Como no app, as fotos saem encostadas, de borda a borda, sem linha
+entre elas (a linha fina do editor é só guia, como a da câmera). O quadro é montado no navegador (1080×1920, JPEG) e publicado como uma foto comum — a API não
+monta nada. As fotos que o modelo não usa continuam como Stories separados, e **Separar** desfaz o
+Layout, devolvendo cada foto ao seu lugar.
+**Só foto**: juntar vídeos exigiria gerar um vídeo novo no navegador, e no iPhone isso só tem som a
+partir do iOS 26.
+
 **Vários Stories de uma vez**: a API publica um arquivo por Story (não existe Story em carrossel),
 mas nada impede publicar vários seguidos. Escolhendo Story com 2+ arquivos, o compositor cria **um
-post por arquivo**, espaçados de 1 minuto — o espaçamento é o que garante a ordem, já que o poller
-varre em lote. Cada Story aparece separado na lista e pode ser cancelado sozinho.
+post por arquivo**, espaçados de 1 minuto, todos com o mesmo id de sequência (`options.sequencia`).
+É o id, e não o espaçamento, que garante a ordem: o poller só começa um quadro depois que o anterior
+saiu. Se um quadro falha de vez (ou fica ambíguo), os seguintes param com o motivo em vez de
+publicar pulando ele; cancelar um quadro o tira da sequência. Cada Story aparece separado na lista.
 
 Story some em 24h e **não exibe legenda**; a API também não publica Story em carrossel nem
-elementos interativos (stickers, links, música), só a imagem/vídeo base.
+elementos interativos (stickers, links, música), só a imagem/vídeo base. Por isso, com só Instagram
+marcado, o campo de legenda vira **"Nota pra você"**: o que pôr no app depois (a música, quem marcar,
+o link). A nota fica só aqui — o adapter não manda `caption` num container de Story. A
+pré-visualização também muda: em vez do card de feed, um visor 9:16 que toca a sequência como o app
+(barras de progresso, toque nas laterais pra voltar/avançar, segurar pausa) e mostra, a pedido, as
+faixas que o @ e a caixa de resposta cobrem.
+
+**"Eu posto no app"**: como a API não põe música, figurinha nem link, o Story tem um ajuste a mais,
+**Quem publica o Story** — o ATENTA na hora marcada, ou você no app. Escolhendo você, o poller nunca
+publica aquele Story (`options.lembrete`). Na hora marcada ele vira pendência no **sino** (ponto roxo,
+não vermelho: nada quebrou) e no **Painel**, e abrir leva ao post com o arquivo pronto: no celular,
+**Compartilhar no Instagram** abre a folha do sistema com o arquivo; no computador, **Baixar
+arquivo**. A nota fica ao lado, com "Copiar". **Já postei** marca como publicado (sem id da rede —
+não há como saber o do que foi postado fora) e, numa sequência, já passa pro Story seguinte. Não há
+e-mail nem push: o aviso existe só com o dashboard aberto, por escolha.
 
 No **YouTube** a escolha (Vídeo / Short) é só previsão: a API não tem flag de Short — o YouTube
 classifica sozinho quando o vídeo é vertical e tem até 3min. A opção ajusta a pré-visualização e os
@@ -355,7 +494,7 @@ Posts criados antes disso não têm o campo `format` gravado; o adapter cai na r
 
 ## Enfileirando um post
 
-Pelo dashboard: **Novo post**. O CLI `enqueue` foi removido — ele criava o post sem `owner_id`, que
+Pelo dashboard: **Novo** (no computador, **Criar**) → **Post** (ou **Story**). O CLI `enqueue` foi removido — ele criava o post sem `owner_id`, que
 com login de verdade nasceria invisível (toda consulta filtra por dono).
 
 

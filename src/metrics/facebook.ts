@@ -2,7 +2,7 @@ import type { Account, PostTarget } from '../lib/types.js';
 import type { Env } from '../lib/env.js';
 import { getAccountTokens } from '../lib/tokens.js';
 import { fetchWithRetry } from '../lib/http.js';
-import { safeParseJson } from '../lib/errors.js';
+import { apiError, safeParseJson } from '../lib/errors.js';
 import type { AccountMetricsSnapshot, MetricsFetcher, PostMetricsSnapshot } from './index.js';
 
 const GRAPH_VERSION = 'v21.0';
@@ -115,7 +115,8 @@ export const facebookMetrics: MetricsFetcher = {
     const base = `https://graph.facebook.com/${GRAPH_VERSION}/${account.external_account_id}`;
 
     const fansRes = await fetchWithRetry(`${base}?fields=fan_count,followers_count&access_token=${token}`);
-    if (!fansRes.ok) return null;
+    // Lança pelo mesmo motivo do Instagram: recusa muda deixava a Página "Conectada" sem ler nada.
+    if (!fansRes.ok) throw await apiError('facebook: leitura da Página', fansRes);
     const fans = safeParseJson(await fansRes.text()) as
       | { fan_count?: number; followers_count?: number }
       | undefined;
