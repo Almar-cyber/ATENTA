@@ -6,7 +6,7 @@ import { PLATFORM_COLORS } from '@/lib/platforms';
 import { dayKey } from '@/lib/format';
 import { requestPrefillDate } from '@/lib/composer-bus';
 import { updatePost } from '@/lib/api';
-import { diaDeEntrada, horaSugerida, quadrosDoMes, type Entrada } from '@/lib/calendario';
+import { diaDeEntrada, horaSugerida, porDia, quadrosDoMes } from '@/lib/calendario';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { useScheduler } from '@/store';
 import { Button } from '@/components/ui/button';
@@ -30,19 +30,7 @@ export function CalendarView({ posts, onOpen }: { posts: Post[]; onOpen: (s: Dia
   const [diaTocado, setDiaTocado] = useState<number | null>(null);
   const dragId = useRef<string | null>(null);
 
-  const byDay = useMemo(() => {
-    const map = new Map<string, Entrada[]>();
-    for (const post of posts) {
-      const k = dayKey(new Date(post.scheduled_for));
-      for (const target of post.targets) {
-        const list = map.get(k) ?? [];
-        list.push({ post, target });
-        map.set(k, list);
-      }
-    }
-    for (const lista of map.values()) lista.sort((a, b) => a.post.scheduled_for.localeCompare(b.post.scheduled_for));
-    return map;
-  }, [posts]);
+  const byDay = useMemo(() => porDia(posts), [posts]);
   const entradasDo = (dia: number) => byDay.get(dayKey(new Date(year, month, dia))) ?? [];
 
   const postsById = useMemo(() => new Map(posts.map((p) => [p.id, p])), [posts]);

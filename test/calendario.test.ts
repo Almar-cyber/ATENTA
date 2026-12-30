@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { diaDeEntrada, horaSugerida, quadrosDoMes, resumoDoDia, type Entrada } from '../web/src/lib/calendario';
+import {
+  diaDeEntrada,
+  diaDeEntradaDaSemana,
+  diasDaSemana,
+  horaSugerida,
+  nomeDaSemana,
+  porDia,
+  quadrosDoMes,
+  resumoDoDia,
+  type Entrada,
+} from '../web/src/lib/calendario';
+import type { Post } from '../web/src/lib/types';
 
 const entrada = (status: string, foto?: string): Entrada =>
   ({
@@ -68,5 +79,42 @@ describe('o dia que abre escolhido', () => {
   it('noutro mês, o primeiro com post; sem nenhum, o dia 1', () => {
     expect(diaDeEntrada(2027, 0, hoje, (d) => d === 12 || d === 20)).toBe(12);
     expect(diaDeEntrada(2027, 0, hoje, () => false)).toBe(1);
+  });
+});
+
+describe('a semana', () => {
+  const dias = (y: number, m: number, d: number, semanas = 0) => diasDaSemana(new Date(y, m, d, 15, 30), semanas).map((x) => `${x.getDate()}/${x.getMonth() + 1}`);
+  it('vai de domingo a sábado e atravessa a virada do ano', () => {
+    expect(dias(2026, 11, 28)).toEqual(['27/12', '28/12', '29/12', '30/12', '31/12', '1/1', '2/1']);
+  });
+  it('domingo abre a própria semana, sábado fecha a dele', () => {
+    expect(dias(2026, 11, 27)[0]).toBe('27/12');
+    expect(dias(2026, 11, 26)).toEqual(['20/12', '21/12', '22/12', '23/12', '24/12', '25/12', '26/12']);
+  });
+  it('anda de semana em semana, pros dois lados', () => {
+    expect(dias(2026, 11, 28, 1)[0]).toBe('3/1');
+    expect(dias(2026, 11, 28, -1)[0]).toBe('20/12');
+  });
+  it('o nome diz os dois meses só quando a semana pega dois', () => {
+    expect(nomeDaSemana(diasDaSemana(new Date(2027, 0, 6)))).toBe('3 a 9 de janeiro');
+    expect(nomeDaSemana(diasDaSemana(new Date(2026, 11, 28)))).toBe('27 dez a 2 jan');
+  });
+  it('abre em hoje; noutra semana, no primeiro dia com post; sem post, no domingo', () => {
+    const hoje = new Date(2026, 11, 28, 20, 0);
+    const temQuarta = (d: Date) => d.getDay() === 3;
+    expect(diaDeEntradaDaSemana(diasDaSemana(hoje), hoje, temQuarta)).toBe(1);
+    expect(diaDeEntradaDaSemana(diasDaSemana(hoje, 1), hoje, temQuarta)).toBe(3);
+    expect(diaDeEntradaDaSemana(diasDaSemana(hoje, 1), hoje, () => false)).toBe(0);
+  });
+});
+
+describe('os posts de cada dia', () => {
+  it('junta por dia, na ordem em que saem, com um item por destino', () => {
+    const post = (id: string, d: number, h: number, destinos: string[]) =>
+      ({ id, scheduled_for: new Date(2026, 11, d, h).toISOString(), targets: destinos.map((t) => ({ id: t })) }) as unknown as Post;
+    const dias = porDia([post('tarde', 28, 18, ['a']), post('cedo', 28, 9, ['b', 'c']), post('outro', 29, 9, ['d'])]);
+    expect(dias.get('2026-12-28')?.map((e) => e.target.id)).toEqual(['b', 'c', 'a']);
+    expect(dias.get('2026-12-29')?.map((e) => e.target.id)).toEqual(['d']);
+    expect(dias.get('2026-12-30')).toBeUndefined();
   });
 });
